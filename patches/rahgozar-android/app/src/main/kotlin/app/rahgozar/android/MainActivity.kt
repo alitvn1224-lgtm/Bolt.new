@@ -20,7 +20,9 @@ class MainActivity : Activity() {
     private val scanning = AtomicBoolean(false)
     private val sources = listOf(
         "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
-        "https://raw.githubusercontent.com/3000S-HTTP/sNSub/main/output/configs_vless_vmess_base64.txt"
+        "https://cdn.jsdelivr.net/gh/mehrtat/vless-collector@main/vless.txt",
+        "https://raw.githubusercontent.com/3000S-HTTP/sNSub/main/output/configs_vless_vmess_base64.txt",
+        "https://cdn.jsdelivr.net/gh/3000S-HTTP/sNSub@main/output/configs_vless_vmess_base64.txt"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         append("رهگذر آماده است. فهرست‌های عمومی دریافت و سرورها با تونل واقعی sing-box آزمایش می‌شوند.")
+        append("سرورهای عمومی ناشناس‌اند؛ برای بانک و حساب‌های حساس استفاده نکن.")
         root.post { requestPermissionAndScan() }
     }
 
@@ -143,6 +146,7 @@ class MainActivity : Activity() {
                 decoded.lineSequence()
                     .map { it.trim() }
                     .filter { it.startsWith("vless://") }
+                    .filterNot { it.contains("type=xhttp", ignoreCase = true) }
                     .filter { it.contains("@") && it.contains("?") }
                     .forEach { found.add(it) }
                 append("منبع دریافت شد: ${URL(source).host}")
