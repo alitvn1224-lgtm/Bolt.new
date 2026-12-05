@@ -98,6 +98,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     put("type", "httpupgrade"); put("path", params["path"] ?: "/")
                     params["host"]?.let { put("host", it) }
                 })
+                "xhttp", "http" -> put("transport", JSONObject().apply {
+                    // XHTTP links map to sing-box's HTTP transport.
+                    put("type", "http")
+                    put("path", params["path"] ?: "/")
+                    params["host"]?.let { put("host", it) }
+                })
             }
         }
         require(security != "reality" || (!params["pbk"].isNullOrBlank() && !params["sid"].isNullOrBlank())) {
