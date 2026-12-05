@@ -1,23 +1,42 @@
 package app.rahgozar.android
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.graphics.*
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
-import android.util.Base64
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.*
 import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.*
 
 class MainActivity : Activity() {
-    private lateinit var log: TextView
-    private lateinit var status: TextView
-    private val scanning = AtomicBoolean(false)
+    private enum class UiState { OFF, CONNECTING, ON, DISCONNECTING }
+    private var state = UiState.OFF
+    private var selectedUri: String? = null
+    private var selectedLatency: Long? = null
+    private var connectedAt = 0L
+    private var serverUris: List<String> = emptyList()
+    private val busy = AtomicBoolean(false)
+    private lateinit var statusText: TextView
+    private lateinit var infoText: TextView
+    private lateinit var orb: OrbView
+    private lateinit var scanButton: TextView
+    private lateinit var autoButton: TextView
+    private val handler = Handler(Looper.getMainLooper())
     private val sources = listOf(
         "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
         "https://cdn.jsdelivr.net/gh/mehrtat/vless-collector@main/vless.txt",
@@ -27,167 +46,574 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 32)
-        }
-        root.addView(TextView(this).apply { text = "رهگذر"; textSize = 26f })
-        root.addView(TextView(this).apply {
-            text = "یافتن و آزمایش خودکار سرورهای عمومی VLESS"
-            textSize = 15f
-        })
-        status = TextView(this).apply { textSize = 16f; text = "آماده"; setPadding(0, 20, 0, 20) }
-        root.addView(status)
-        root.addView(Button(this).apply {
-            text = "پیدا کردن سرور و اتصال خودکار"
-            setOnClickListener { requestPermissionAndScan() }
-        })
-        root.addView(Button(this).apply {
-            text = "قطع VPN"
-            setOnClickListener {
-                startService(Intent(this@MainActivity, RahgozarVpnService::class.java).setAction(RahgozarVpnService.ACTION_STOP))
-                setStatus("VPN قطع شد")
+        window.statusBarColor = Color.rgb(2, 7, 7)
+        window.navigationBarColor = Color.rgb(0, 35, 25)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        window.decorView.systemUiVisibility = 0
+        setContentView(buildScreen())
+        renderState()
+        handler.post(statusTicker)
+        thread(name = "vpn-state-restore") {
+            val active = isVpnTransportActive() && probeTunnel()
+            runOnUiThread {
+                if (active) {
+                    state = UiState.ON
+                    connectedAt = 0L // زمان شروع اتصال از اجرای قبلی در دسترس نیست.
+                } else {
+                    state = UiState.OFF
+                }
+                renderState()
             }
-        })
-        log = TextView(this).apply { textSize = 12f }
-        root.addView(ScrollView(this).apply { addView(log) },
-            LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
-        append("رهگذر آماده است. فهرست‌های عمومی دریافت و سرورها با تونل واقعی sing-box آزمایش می‌شوند.")
-        append("سرورهای عمومی ناشناس‌اند؛ برای بانک و حساب‌های حساس استفاده نکن.")
-        root.post { requestPermissionAndScan() }
+        }
     }
 
-    private fun setStatus(value: String) = runOnUiThread { status.text = value }
-    private fun append(value: String) = runOnUiThread { log.append(value + "\n") }
+    override fun onDestroy() {
+        handler.removeCallbacks(statusTicker)
+        super.onDestroy()
+    }
 
-    private fun requestPermissionAndScan() {
-        if (!scanning.compareAndSet(false, true)) {
-            append("جست‌وجو در حال انجام است.")
+    private val statusTicker = object : Runnable {
+        override fun run() {
+            if (state == UiState.ON && !isVpnTransportActive()) {
+                state = UiState.OFF
+                connectedAt = 0L
+                renderState()
+            }
+            if (state == UiState.ON) renderInfo()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun buildScreen(): View {
+        val frame = FrameLayout(this)
+        frame.addView(GradientBackground(this), FrameLayout.LayoutParams(-1, -1))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(8), dp(20), dp(12))
+        }
+        frame.addView(content, FrameLayout.LayoutParams(-1, -1))
+
+        statusText = TextView(this).apply {
+            text = "●  متصل نیست"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        content.addView(statusText, LinearLayout.LayoutParams(-1, dp(42)))
+
+        orb = OrbView(this)
+        content.addView(orb, LinearLayout.LayoutParams(-1, 0, 1f))
+        orb.isClickable = true
+        orb.isFocusable = true
+        orb.setOnClickListener { toggleVpn() }
+
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+
+        scanButton = glassButton("⌕", "اسکن سرورها") { scanServers() }
+        val choose = glassButton("◎", "انتخاب سرور") { showServerPicker() }
+        val speed = glassButton("◴", "تست سرعت") { runSpeedTest() }
+        autoButton = glassButton("ϟ", "اتصال خودکار") { autoConnect() }
+        val settings = glassButton("⚙", "تنظیمات") { showSettings() }
+
+        row1.addView(scanButton, buttonParams())
+        row1.addView(choose, buttonParams().apply { marginStart = dp(9) })
+        row2.addView(speed, buttonParams())
+        row2.addView(autoButton, buttonParams().apply { marginStart = dp(9) })
+        row3.addView(settings, LinearLayout.LayoutParams(dp(220), dp(48)))
+
+        content.addView(row1, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(7) })
+        content.addView(row2, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(9) })
+        content.addView(row3, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(9) })
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBackground(Color.argb(95, 0, 24, 20), Color.argb(130, 0, 205, 157), dp(24), dp(1))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        val title = TextView(this).apply {
+            text = "اطلاعات اتصال   ⓘ"
+            textSize = 15f
+            gravity = Gravity.END
+            setTextColor(Color.rgb(0, 220, 220))
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        info.addView(title)
+        infoText = TextView(this).apply {
+            textSize = 13f
+            gravity = Gravity.RIGHT
+            setTextColor(Color.WHITE)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }
+        info.addView(infoText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        content.addView(info, LinearLayout.LayoutParams(-1, dp(116)).apply { topMargin = dp(14) })
+        renderInfo()
+        return frame
+    }
+
+    private fun buttonParams() = LinearLayout.LayoutParams(0, dp(48), 1f)
+
+    private fun glassButton(icon: String, label: String, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = "$icon     $label"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setTextColor(Color.rgb(236, 250, 247))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = roundedBackground(Color.argb(105, 0, 47, 39), Color.argb(115, 0, 190, 163), dp(18), dp(1))
+            setOnClickListener { if (!busy.get()) action() }
+            isClickable = true
+            isFocusable = true
+        }
+
+    private fun roundedBackground(fill: Int, stroke: Int, radius: Int, strokeWidth: Int): android.graphics.drawable.Drawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = radius.toFloat()
+            setColor(fill)
+            setStroke(strokeWidth, stroke)
+        }
+    }
+
+    private fun renderState() {
+        val (label, color) = when (state) {
+            UiState.OFF -> "●  متصل نیست" to Color.rgb(0, 220, 205)
+            UiState.CONNECTING -> "●  در حال اتصال…" to Color.rgb(65, 205, 255)
+            UiState.ON -> "●  متصل است" to Color.rgb(255, 105, 115)
+            UiState.DISCONNECTING -> "●  در حال قطع اتصال…" to Color.rgb(65, 205, 255)
+        }
+        statusText.text = label
+        statusText.setTextColor(color)
+        orb.setConnected(state == UiState.ON)
+        renderInfo()
+    }
+
+    private fun renderInfo(extra: String? = null) {
+        val uri = selectedUri
+        val host = uri?.let { serverHost(it) } ?: "انتخاب‌نشده"
+        val country = "نامشخص"
+        val duration = if (connectedAt > 0 && state == UiState.ON) {
+            val sec = ((System.currentTimeMillis() - connectedAt) / 1000).toInt()
+            "%02d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
+        } else "—"
+        val ping = selectedLatency?.let { "$it ms" } ?: "—"
+        infoText.text = "سرور: $host        کشور: $country\nزمان اتصال: $duration        Ping: $ping" +
+            (extra?.let { "\n$it" } ?: "")
+    }
+
+    private fun scanServers() {
+        if (!busy.compareAndSet(false, true)) return
+        setBusy(true)
+        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "در حال اسکن سرورها…")
+        thread(name = "vpn-server-scan") {
+            val found = fetchCandidates()
+            val measured = found.take(20).mapNotNull { uri ->
+                val host = serverHost(uri)
+                val port = serverPort(uri)
+                val latency = tcpLatency(host, port)
+                if (latency != null) uri to latency else null
+            }.sortedBy { it.second }
+            runOnUiThread {
+                serverUris = found
+                selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
+                state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
+                renderState()
+                setBusy(false)
+                Toast.makeText(this, "فهرست: ${found.size} سرور؛ پاسخ TCP: ${measured.size}", Toast.LENGTH_LONG).show()
+                if (measured.isNotEmpty()) showMeasuredServers(measured)
+                else renderInfo("سرور پاسخ‌گو پیدا نشد")
+            }
+            busy.set(false)
+        }
+    }
+
+    private fun showMeasuredServers(measured: List<Pair<String, Long>>) {
+        val labels = measured.mapIndexed { i, item -> "${i + 1}. ${serverHost(item.first)}  •  ${item.second} ms" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("سرورهای پاسخ‌گو")
+            .setItems(labels) { _, which ->
+                selectedUri = measured[which].first
+                selectedLatency = measured[which].second
+                renderInfo()
+            }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun showServerPicker() {
+        if (serverUris.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("هنوز فهرست سرورها دریافت نشده است. ابتدا اسکن سرورها را اجرا کن.")
+                .setPositiveButton("اسکن", null).show()
             return
         }
+        val labels = serverUris.mapIndexed { i, uri ->
+            val selected = if (uri == selectedUri) " ✓" else ""
+            "${i + 1}. ${serverHost(uri)}:$selected"
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("انتخاب سرور").setItems(labels) { _, which ->
+            selectedUri = serverUris[which]
+            selectedLatency = null
+            renderInfo()
+            Toast.makeText(this, "سرور انتخاب شد؛ برای اتصال، اتصال خودکار را بزن.", Toast.LENGTH_SHORT).show()
+        }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun autoConnect() {
+        if (!busy.compareAndSet(false, true)) return
         val permission = VpnService.prepare(this)
         if (permission != null) {
-            scanning.set(false)
+            pendingAutoConnect = true
             @Suppress("DEPRECATION")
             startActivityForResult(permission, REQ_VPN)
-        } else startScan()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_VPN) {
-            if (resultCode == RESULT_OK) {
-                if (scanning.compareAndSet(false, true)) startScan()
-            } else {
-                scanning.set(false)
-                setStatus("مجوز VPN داده نشد")
-            }
+            busy.set(false)
+            return
         }
-    }
-
-    private fun startScan() {
-        setStatus("در حال دریافت فهرست سرورها…")
-        thread(name = "rahgozar-auto-scan") {
+        setBusy(true)
+        thread(name = "vpn-auto-connect") {
             try {
-                val candidates = fetchCandidates()
-                append("تعداد سرورهای یکتای دریافت‌شده: ${candidates.size}")
-                if (candidates.isEmpty()) {
-                    setStatus("فهرست سرورها دریافت نشد؛ اتصال اینترنت را بررسی و دوباره تلاش کن.")
-                    return@thread
-                }
-                for ((index, uri) in candidates.withIndex()) {
-                    setStatus("آزمایش سرور ${index + 1} از ${candidates.size}…")
-                    append("آزمایش سرور ${index + 1}")
+                val candidates = if (serverUris.isNotEmpty()) {
+                    val chosen = selectedUri
+                    (listOfNotNull(chosen) + serverUris.filter { it != chosen }).distinct()
+                } else fetchCandidates()
+                serverUris = candidates
+                if (candidates.isEmpty()) throw IllegalStateException("فهرست سرورها دریافت نشد")
+                var success: String? = null
+                for ((index, uri) in candidates.take(20).withIndex()) {
+                    runOnUiThread { setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${min(20, candidates.size)}…") }
                     startVpn(uri)
-                    Thread.sleep(4500)
-                    if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) {
-                        append("موتور نتوانست این سرور را راه‌اندازی کند.")
-                        continue
-                    }
-                    if (probeTunnel()) {
-                        setStatus("اتصال برقرار شد؛ سرور ${index + 1} پاسخ واقعی داد.")
-                        val fallbackIntent = Intent(this@MainActivity, RahgozarVpnService::class.java)
+                    if (awaitTunnel(18_000)) {
+                        success = uri
+                        val fallbacks = candidates.drop(index + 1)
+                        val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
-                            .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(candidates.drop(index + 1)))
-                        startService(fallbackIntent)
-                        append("آزمایش HTTPS از داخل تونل موفق بود؛ سرورهای جایگزین برای قطع احتمالی ذخیره شدند.")
-                        return@thread
+                            .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(fallbacks))
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                        break
                     }
-                    append("این سرور از داخل تونل پاسخ نداد؛ سرور بعدی آزمایش می‌شود.")
+                    stopVpn()
                 }
-                stopVpn()
-                setStatus("هیچ‌کدام از سرورها از شبکهٔ فعلی پاسخ ندادند. بعداً دوباره جست‌وجو کن.")
+                runOnUiThread {
+                    if (success != null) {
+                        selectedUri = success
+                        selectedLatency = tcpLatency(serverHost(success), serverPort(success))
+                        connectedAt = System.currentTimeMillis()
+                        state = UiState.ON
+                        renderState()
+                        Toast.makeText(this, "اتصال واقعی تأیید شد", Toast.LENGTH_LONG).show()
+                    } else {
+                        state = UiState.OFF
+                        renderState()
+                        Toast.makeText(this, "اتصال تأیید نشد؛ سرور دیگری را امتحان کن.", Toast.LENGTH_LONG).show()
+                    }
+                    setBusy(false)
+                }
             } catch (e: Exception) {
-                append("خطای جست‌وجو: ${e.message}")
-                setStatus("جست‌وجو ناموفق بود؛ دوباره تلاش کن.")
-                stopVpn()
-            } finally {
-                scanning.set(false)
-            }
+                runOnUiThread {
+                    state = UiState.OFF
+                    renderState()
+                    setBusy(false)
+                    Toast.makeText(this, e.message ?: "خطای اتصال", Toast.LENGTH_LONG).show()
+                }
+            } finally { busy.set(false) }
         }
     }
 
-    private fun fetchCandidates(): List<String> {
-        val found = LinkedHashSet<String>()
-        for (source in sources) {
-            try {
-                val connection = URL(source).openConnection() as HttpURLConnection
-                connection.connectTimeout = 10000
-                connection.readTimeout = 15000
-                connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.3")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
-                val decoded = if (body.contains("vless://")) body else try {
-                    String(Base64.decode(body.filterNot { it.isWhitespace() }, Base64.DEFAULT), Charsets.UTF_8)
-                } catch (_: Exception) { body }
-                decoded.lineSequence()
-                    .map { it.trim() }
-                    .filter { it.startsWith("vless://") }
-                    .filterNot { it.contains("type=xhttp", ignoreCase = true) }
-                    .filter { it.contains("@") && it.contains("?") }
-                    .forEach { found.add(it) }
-                append("منبع دریافت شد: ${URL(source).host}")
-            } catch (e: Exception) {
-                append("یک منبع در دسترس نبود: ${e.message ?: "خطای شبکه"}")
+    private var pendingAutoConnect = false
+
+    private fun toggleVpn() {
+        if (state == UiState.ON || isVpnTransportActive()) disconnectVpn()
+        else autoConnect()
+    }
+
+    private fun disconnectVpn() {
+        if (!busy.compareAndSet(false, true)) return
+        setBusy(true)
+        state = UiState.DISCONNECTING
+        renderState()
+        thread {
+            stopVpn()
+            val deadline = System.currentTimeMillis() + 7000
+            while (System.currentTimeMillis() < deadline && isVpnTransportActive()) Thread.sleep(250)
+            runOnUiThread {
+                state = UiState.OFF
+                connectedAt = 0L
+                renderState()
+                setBusy(false)
             }
+            busy.set(false)
         }
-        return found.take(30)
     }
 
     private fun startVpn(uri: String) {
         val intent = Intent(this, RahgozarVpnService::class.java)
             .setAction(RahgozarVpnService.ACTION_START)
             .putExtra(RahgozarVpnService.EXTRA_SERVER_URI, uri)
-        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
     }
 
     private fun stopVpn() {
         startService(Intent(this, RahgozarVpnService::class.java).setAction(RahgozarVpnService.ACTION_STOP))
-        Thread.sleep(700)
+        Thread.sleep(600)
     }
 
-    private fun probeTunnel(): Boolean {
-        for (address in listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://connectivitycheck.gstatic.com/generate_204"
-        )) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(address).openConnection() as HttpURLConnection
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.instanceFollowRedirects = false
-                connection.connect()
-                if (connection.responseCode == 204) return true
-            } catch (_: Exception) {
-            } finally {
-                connection?.disconnect()
-            }
+    private fun awaitTunnel(timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (isVpnTransportActive() && probeTunnel()) return true
+            if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) return false
+            Thread.sleep(500)
         }
         return false
     }
 
+    private fun isVpnTransportActive(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+
+    private fun probeTunnel(): Boolean {
+        if (!isVpnTransportActive()) return false
+        val addresses = listOf("https://www.gstatic.com/generate_204", "https://connectivitycheck.gstatic.com/generate_204")
+        for (address in addresses) {
+            var c: HttpURLConnection? = null
+            try {
+                c = URL(address).openConnection() as HttpURLConnection
+                c.connectTimeout = 4000
+                c.readTimeout = 4000
+                c.instanceFollowRedirects = false
+                c.connect()
+                if (c.responseCode == 204) return true
+            } catch (_: Exception) {
+            } finally { c?.disconnect() }
+        }
+        return false
+    }
+
+    private fun fetchCandidates(): List<String> {
+        val found = LinkedHashSet<String>()
+        for (source in sources) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL(source).openConnection() as HttpURLConnection
+                connection.connectTimeout = 8000
+                connection.readTimeout = 12000
+                connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.4")
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val decoded = if (body.contains("vless://")) body else try {
+                    String(android.util.Base64.decode(body.filterNot { it.isWhitespace() }, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                } catch (_: Exception) { body }
+                decoded.lineSequence().map { it.trim() }
+                    .filter { it.startsWith("vless://") && it.contains("@") && it.contains("?") }
+                    .filterNot { it.contains("type=xhttp", true) }
+                    .forEach { found.add(it) }
+            } catch (_: Exception) {
+            } finally { connection?.disconnect() }
+        }
+        return found.take(40)
+    }
+
+    private fun tcpLatency(host: String, port: Int): Long? {
+        if (host.isBlank() || port !in 1..65535) return null
+        return try {
+            val start = System.nanoTime()
+            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 2500) }
+            (System.nanoTime() - start) / 1_000_000
+        } catch (_: Exception) { null }
+    }
+
+    private fun serverHost(uri: String): String = try {
+        val authority = uri.removePrefix("vless://").substringBefore('?').substringBefore('#').substringAfter('@')
+        if (authority.startsWith("[")) authority.substringAfter('[').substringBefore(']')
+        else authority.substringBefore(':')
+    } catch (_: Exception) { "—" }
+
+    private fun serverPort(uri: String): Int = try {
+        val authority = uri.removePrefix("vless://").substringBefore('?').substringBefore('#').substringAfter('@')
+        if (authority.startsWith("[")) authority.substringAfter("]:").substringBefore('/').toInt()
+        else authority.substringAfter(':').substringBefore('/').toInt()
+    } catch (_: Exception) { -1 }
+
+    private fun runSpeedTest() {
+        if (!isVpnTransportActive() || state != UiState.ON) {
+            Toast.makeText(this, "برای تست سرعت ابتدا VPN را وصل کن.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!busy.compareAndSet(false, true)) return
+        setBusy(true)
+        thread(name = "vpn-speed-test") {
+            var result = "تست سرعت ناموفق بود"
+            try {
+                val url = URL("https://speed.cloudflare.com/__down?bytes=1000000")
+                val c = url.openConnection() as HttpURLConnection
+                c.connectTimeout = 7000
+                c.readTimeout = 12000
+                val start = System.nanoTime()
+                val bytes = c.inputStream.use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) { val n = input.read(buffer); if (n < 0) break; total += n }
+                    total
+                }
+                val seconds = (System.nanoTime() - start) / 1_000_000_000.0
+                c.disconnect()
+                val mbps = if (seconds > 0) bytes * 8.0 / seconds / 1_000_000.0 else 0.0
+                result = "سرعت دانلود تقریبی: %.2f Mbps".format(mbps)
+            } catch (e: Exception) { result = "خطای تست: ${e.message ?: "شبکه"}" }
+            runOnUiThread {
+                renderInfo(result)
+                Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                setBusy(false)
+            }
+            busy.set(false)
+        }
+    }
+
+    private fun showSettings() {
+        val items = arrayOf("وضعیت سرویس VPN", "درباره برنامه")
+        AlertDialog.Builder(this).setTitle("تنظیمات").setItems(items) { _, which ->
+            if (which == 0) {
+                AlertDialog.Builder(this).setTitle("وضعیت سرویس")
+                    .setMessage("وضعیت موتور: ${RahgozarVpnService.lastStatus}\nتونل VPN: ${if (isVpnTransportActive()) "فعال" else "غیرفعال"}")
+                    .setPositiveButton("باشه", null).show()
+            } else {
+                AlertDialog.Builder(this).setTitle("رهگذر VPN")
+                    .setMessage("رابط کاربری رهگذر؛ موتور اتصال sing-box. سرورهای عمومی ناشناس‌اند و برای حساب‌های حساس توصیه نمی‌شوند.")
+                    .setPositiveButton("باشه", null).show()
+            }
+        }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun setStatus(next: UiState, message: String? = null) {
+        state = next
+        renderState()
+        if (message != null) statusText.text = "●  $message"
+    }
+
+    private fun setBusy(value: Boolean) {
+        scanButton.isEnabled = !value
+        autoButton.isEnabled = !value
+        scanButton.alpha = if (value) 0.55f else 1f
+        autoButton.alpha = if (value) 0.55f else 1f
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN && pendingAutoConnect) {
+            pendingAutoConnect = false
+            if (resultCode == RESULT_OK) autoConnect() else Toast.makeText(this, "مجوز VPN داده نشد", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     companion object { private const val REQ_VPN = 1 }
+}
+
+private class GradientBackground(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val h = height.toFloat()
+        paint.shader = LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(Color.rgb(2, 5, 7), Color.rgb(2, 8, 8), Color.rgb(0, 48, 34), Color.rgb(0, 105, 67)),
+            floatArrayOf(0f, .52f, .84f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, width.toFloat(), h, paint)
+        paint.shader = null
+    }
+}
+
+private class OrbView(context: Context) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var angle = 0f
+    private var pulse = 0f
+    private var connected = false
+    private val rotation = android.animation.ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 26000
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { angle = it.animatedValue as Float; invalidate() }
+    }
+    private val breathing = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 3400
+        repeatMode = android.animation.ValueAnimator.REVERSE
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        addUpdateListener { pulse = it.animatedValue as Float; invalidate() }
+    }
+    init { rotation.start(); breathing.start() }
+    fun setConnected(value: Boolean) { connected = value; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = min(width * .235f, height * .39f) * (1f + .025f * pulse)
+        val cyan = Color.rgb(0, 225, 238)
+        val green = Color.rgb(0, 245, 160)
+        val red = Color.rgb(255, 92, 112)
+
+        p.style = Paint.Style.FILL
+        p.color = Color.argb((25 + 18 * pulse).toInt(), 0, 230, 160)
+        p.maskFilter = BlurMaskFilter(r * .85f, BlurMaskFilter.Blur.NORMAL)
+        canvas.drawCircle(cx, cy, r * .8f, p)
+        p.maskFilter = null
+
+        val sphere = RadialGradient(cx - r * .2f, cy - r * .25f, r * 1.15f,
+            intArrayOf(Color.rgb(135, 255, 235), cyan, Color.rgb(0, 58, 83), Color.rgb(0, 12, 25)),
+            floatArrayOf(0f, .28f, .7f, 1f), Shader.TileMode.CLAMP)
+        p.shader = sphere
+        canvas.drawCircle(cx, cy, r * .57f, p)
+        p.shader = null
+
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.2f
+        p.color = Color.argb((130 + 90 * pulse).toInt(), 0, 226, 218)
+        canvas.drawCircle(cx, cy, r * .58f, p)
+
+        canvas.save()
+        canvas.rotate(angle, cx, cy)
+        p.strokeWidth = r * .085f
+        p.strokeCap = Paint.Cap.ROUND
+        p.color = Color.argb(190, 0, 224, 222)
+        val oval = RectF(cx - r * 1.04f, cy - r * .42f, cx + r * 1.04f, cy + r * .42f)
+        canvas.drawArc(oval, 195f, 245f, false, p)
+        p.strokeWidth = r * .045f
+        p.color = Color.argb(175, 0, 255, 174)
+        val oval2 = RectF(cx - r * .83f, cy - r * .72f, cx + r * .83f, cy + r * .72f)
+        canvas.drawArc(oval2, 15f, 295f, false, p)
+        p.strokeWidth = r * .035f
+        p.color = Color.argb(160, 35, 180, 255)
+        canvas.drawArc(RectF(cx - r * .92f, cy - r * .92f, cx + r * .92f, cy + r * .92f), 210f, 125f, false, p)
+        canvas.restore()
+
+        // Subtle connection tint, only when the VPN state has been verified.
+        if (connected) {
+            p.style = Paint.Style.FILL
+            p.color = Color.argb((16 + 18 * pulse).toInt(), Color.red(red), Color.green(red), Color.blue(red))
+            p.maskFilter = BlurMaskFilter(r * .5f, BlurMaskFilter.Blur.NORMAL)
+            canvas.drawCircle(cx + r * .65f, cy - r * .45f, r * .28f, p)
+            p.maskFilter = null
+        }
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(220, 210, 255, 250)
+        canvas.drawCircle(cx, cy, r * .07f, p)
+
+        p.color = Color.argb(125, 190, 225, 220)
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = 11f * resources.displayMetrics.density
+        p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        canvas.drawText(if (connected) "برای قطع اتصال لمس کن" else "برای اتصال لمس کن",
+            cx, height - 5f * resources.displayMetrics.density, p)
+    }
+
+    override fun onDetachedFromWindow() {
+        rotation.cancel()
+        breathing.cancel()
+        super.onDetachedFromWindow()
+    }
 }

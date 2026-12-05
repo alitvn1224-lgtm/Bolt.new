@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui/android-studio-ready]
   workflow_dispatch:
 
 permissions:
@@ -40,13 +40,19 @@ jobs:
       - name: Overlay real sing-box Android integration
         run: cp -R patches/rahgozar-android/. rahgozar-android/
 
-      - name: Upload extracted VPN source for review
+      - name: Generate Android Studio Gradle Wrapper
+        working-directory: rahgozar-android
+        run: |
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          chmod +x gradlew
+
+      - name: Upload Android Studio project source
         uses: actions/upload-artifact@v4
         with:
-          name: rahgozar-extracted-source
+          name: rahgozar-android-studio-project
           path: rahgozar-android/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
       - name: Inspect source for engine integration
         working-directory: rahgozar-android
@@ -58,7 +64,7 @@ jobs:
 
       - name: Build and test
         working-directory: rahgozar-android
-        run: gradle assembleDebug testDebugUnitTest --stacktrace
+        run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
       - name: Upload debug APK
         if: success()
@@ -67,3 +73,4 @@ jobs:
           name: rahgozar-debug-apk
           path: rahgozar-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
