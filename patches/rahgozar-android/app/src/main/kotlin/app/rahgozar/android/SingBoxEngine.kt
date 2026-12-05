@@ -177,10 +177,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun tailscaleHostname(): String = "Rahgozar-Android"
     override fun usePlatformBridge() = false
     override fun createBridge(options: BridgeOptions?): BridgeSession = error("bridge unavailable")
-    override fun usePlatformAutoRedirect() = false
-    override fun createAutoRedirect(options: ByteArray?, handler: AutoRedirectHandler?): AutoRedirectSession = error("auto redirect unavailable")
     override fun lookupUser(username: String?): PlatformUser = error("user lookup unavailable")
     override fun registerMyInterface(name: String?) {}
+
+    override fun cancelNotification(identifier: String, typeID: Int) {
+        vpn.getSystemService(android.app.NotificationManager::class.java).cancel(identifier, typeID)
+    }
 
     override fun serviceStop() { stop() }
     override fun serviceReload() { activeConfig?.let { commandServer?.startOrReloadService(it, OverrideOptions()) } }
