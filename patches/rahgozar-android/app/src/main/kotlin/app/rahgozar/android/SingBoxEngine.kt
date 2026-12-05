@@ -29,7 +29,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             appVersion = "2"
             appMarketingVersion = "0.2.0"
         }
-        Libbox.setup(setup)
+        synchronized(LIBBOX_LOCK) {\n            if (!libboxInitialized) {\n                Libbox.setup(setup)\n                libboxInitialized = true\n            }\n        }
         val server = CommandServer(this, this)
         server.start()
         commandServer = server
@@ -202,7 +202,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun writeDebugMessage(message: String?) { Log.d(TAG, message.orEmpty()) }
     override fun connectSSHAgent(): Int = -1
 
-    companion object { private const val TAG = "RahgozarSingBox" }
+    companion object {\n        private const val TAG = "RahgozarSingBox"\n        private val LIBBOX_LOCK = Any()\n        @Volatile private var libboxInitialized = false\n    }
 }
 
 private fun io.nekohasekai.libbox.RoutePrefix.toIpPrefix(): android.net.IpPrefix =
