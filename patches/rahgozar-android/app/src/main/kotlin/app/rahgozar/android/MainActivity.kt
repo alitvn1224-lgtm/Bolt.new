@@ -100,7 +100,6 @@ class MainActivity : Activity() {
                 for ((index, uri) in candidates.withIndex()) {
                     setStatus("آزمایش سرور ${index + 1} از ${candidates.size}…")
                     append("آزمایش سرور ${index + 1}")
-                    stopVpn()
                     startVpn(uri)
                     Thread.sleep(4500)
                     if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) {
