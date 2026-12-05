@@ -51,7 +51,8 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(log) },
             LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        append("رهگذر آماده است. با زدن دکمه، فهرست‌های عمومی دریافت و سرورها یکی‌یکی با تونل واقعی sing-box آزمایش می‌شوند.")
+        append("رهگذر آماده است. فهرست‌های عمومی دریافت و سرورها با تونل واقعی sing-box آزمایش می‌شوند.")
+        root.post { requestPermissionAndScan() }
     }
 
     private fun setStatus(value: String) = runOnUiThread { status.text = value }
