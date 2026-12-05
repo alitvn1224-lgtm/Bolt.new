@@ -41,8 +41,8 @@ jobs:
         working-directory: rahgozar-android
         run: |
           find app/src/main -type f -maxdepth 10 -print
-          for f in app/build.gradle.kts app/src/main/java/app/rahgozar/core/TunnelEngine.kt app/src/main/java/app/rahgozar/core/RahgozarVpnService.kt app/src/main/AndroidManifest.xml; do
-            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,260p' "$f"; fi
+          for f in app/src/main/kotlin/app/rahgozar/android/TunnelEngine.kt app/src/main/kotlin/app/rahgozar/android/RahgozarVpnService.kt app/src/main/kotlin/app/rahgozar/android/MainActivity.kt app/src/main/AndroidManifest.xml; do
+            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,320p' "$f"; fi
           done
 
       - name: Build and test
