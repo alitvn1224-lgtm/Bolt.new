@@ -29,7 +29,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             appVersion = "2"
             appMarketingVersion = "0.2.0"
         }
-        synchronized(LIBBOX_LOCK) {\n            if (!libboxInitialized) {\n                Libbox.setup(setup)\n                libboxInitialized = true\n            }\n        }
+        synchronized(LIBBOX_LOCK) {
+            if (!libboxInitialized) {
+                Libbox.setup(setup)
+                libboxInitialized = true
+            }
+        }
         val server = CommandServer(this, this)
         server.start()
         commandServer = server
