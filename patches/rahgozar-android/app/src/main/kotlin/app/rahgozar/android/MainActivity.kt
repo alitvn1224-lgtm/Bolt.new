@@ -20,6 +20,9 @@ import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.*
 
@@ -211,24 +214,34 @@ class MainActivity : Activity() {
         setBusy(true)
         setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "در حال اسکن سرورها…")
         thread(name = "vpn-server-scan") {
-            val found = fetchCandidates()
-            val measured = found.take(20).mapNotNull { uri ->
-                val host = serverHost(uri)
-                val port = serverPort(uri)
-                val latency = tcpLatency(host, port)
-                if (latency != null) uri to latency else null
-            }.sortedBy { it.second }
+            var found: List<String> = emptyList()
+            var measured: List<Pair<String, Long>> = emptyList()
+            var failure: String? = null
+            try {
+                found = fetchCandidates()
+                measured = measureCandidates(found.take(20))
+            } catch (e: Exception) {
+                failure = e.message ?: "خطا در اسکن سرورها"
+            }
             runOnUiThread {
                 serverUris = found
                 selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
                 state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
                 renderState()
                 setBusy(false)
-                Toast.makeText(this, "فهرست: ${found.size} سرور؛ پاسخ TCP: ${measured.size}", Toast.LENGTH_LONG).show()
-                if (measured.isNotEmpty()) showMeasuredServers(measured)
-                else renderInfo("سرور پاسخ‌گو پیدا نشد")
+                when {
+                    failure != null -> renderInfo(failure)
+                    measured.isNotEmpty() -> {
+                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ پاسخ TCP: ${measured.size}", Toast.LENGTH_LONG).show()
+                        showMeasuredServers(measured)
+                    }
+                    else -> {
+                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ سرور پاسخ‌گو پیدا نشد", Toast.LENGTH_LONG).show()
+                        renderInfo("سرور پاسخ‌گو پیدا نشد")
+                    }
+                }
+                busy.set(false)
             }
-            busy.set(false)
         }
     }
 
@@ -272,6 +285,9 @@ class MainActivity : Activity() {
         }
         setBusy(true)
         thread(name = "vpn-auto-connect") {
+            var success: String? = null
+            var failure: String? = null
+            var successLatency: Long? = null
             try {
                 val candidates = if (serverUris.isNotEmpty()) {
                     val chosen = selectedUri
@@ -279,13 +295,22 @@ class MainActivity : Activity() {
                 } else fetchCandidates()
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("فهرست سرورها دریافت نشد")
-                var success: String? = null
-                for ((index, uri) in candidates.take(20).withIndex()) {
-                    runOnUiThread { setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${min(20, candidates.size)}…") }
+
+                val measured = measureCandidates(candidates.take(20))
+                val chosenFirst = listOfNotNull(selectedUri?.takeIf { it in candidates })
+                val ordered = (chosenFirst + measured.map { it.first } + candidates.take(5))
+                    .distinct().take(8)
+                if (ordered.isEmpty()) throw IllegalStateException("سروری برای آزمایش وجود ندارد")
+
+                for ((index, uri) in ordered.withIndex()) {
+                    runOnUiThread {
+                        setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${ordered.size}…")
+                    }
                     startVpn(uri)
-                    if (awaitTunnel(18_000)) {
+                    if (awaitTunnel(7_500)) {
                         success = uri
-                        val fallbacks = candidates.drop(index + 1)
+                        successLatency = measured.firstOrNull { it.first == uri }?.second
+                        val fallbacks = ordered.drop(index + 1)
                         val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
                             .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(fallbacks))
@@ -294,10 +319,14 @@ class MainActivity : Activity() {
                     }
                     stopVpn()
                 }
+                if (success == null) failure = "اتصال تأیید نشد؛ سرورهای آزمایش‌شده پاسخ معتبر ندادند."
+            } catch (e: Exception) {
+                failure = e.message ?: "خطای اتصال"
+            } finally {
                 runOnUiThread {
                     if (success != null) {
                         selectedUri = success
-                        selectedLatency = tcpLatency(serverHost(success), serverPort(success))
+                        selectedLatency = successLatency
                         connectedAt = System.currentTimeMillis()
                         state = UiState.ON
                         renderState()
@@ -305,18 +334,12 @@ class MainActivity : Activity() {
                     } else {
                         state = UiState.OFF
                         renderState()
-                        Toast.makeText(this, "اتصال تأیید نشد؛ سرور دیگری را امتحان کن.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, failure ?: "اتصال برقرار نشد", Toast.LENGTH_LONG).show()
                     }
                     setBusy(false)
+                    busy.set(false)
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    state = UiState.OFF
-                    renderState()
-                    setBusy(false)
-                    Toast.makeText(this, e.message ?: "خطای اتصال", Toast.LENGTH_LONG).show()
-                }
-            } finally { busy.set(false) }
+            }
         }
     }
 
@@ -377,65 +400,93 @@ class MainActivity : Activity() {
 
     private fun probeTunnel(): Boolean {
         if (!isVpnTransportActive()) return false
-        val addresses = listOf("https://www.gstatic.com/generate_204", "https://connectivitycheck.gstatic.com/generate_204")
-        for (address in addresses) {
-            var c: HttpURLConnection? = null
+        for (address in listOf(
+            "https://www.gstatic.com/generate_204",
+            "https://connectivitycheck.gstatic.com/generate_204"
+        )) {
+            var connection: HttpURLConnection? = null
             try {
-                c = URL(address).openConnection() as HttpURLConnection
-                c.connectTimeout = 4000
-                c.readTimeout = 4000
-                c.instanceFollowRedirects = false
-                c.connect()
-                if (c.responseCode == 204) return true
+                connection = URL(address).openConnection() as HttpURLConnection
+                connection.connectTimeout = 1800
+                connection.readTimeout = 1800
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.connect()
+                if (connection.responseCode == 204) return true
             } catch (_: Exception) {
-            } finally { c?.disconnect() }
+            } finally {
+                connection?.disconnect()
+            }
         }
         return false
     }
 
     private fun fetchCandidates(): List<String> {
-        val found = LinkedHashSet<String>()
-        for (source in sources) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(source).openConnection() as HttpURLConnection
-                connection.connectTimeout = 8000
-                connection.readTimeout = 12000
-                connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.4")
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val decoded = if (body.contains("vless://")) body else try {
-                    String(android.util.Base64.decode(body.filterNot { it.isWhitespace() }, android.util.Base64.DEFAULT), Charsets.UTF_8)
-                } catch (_: Exception) { body }
-                decoded.lineSequence().map { it.trim() }
-                    .filter { it.startsWith("vless://") && it.contains("@") && it.contains("?") }
-                    .filterNot { it.contains("type=xhttp", true) }
-                    .forEach { found.add(it) }
-            } catch (_: Exception) {
-            } finally { connection?.disconnect() }
+        val executor = Executors.newFixedThreadPool(sources.size)
+        try {
+            val tasks = sources.map { source ->
+                Callable {
+                    val connection = URL(source).openConnection() as HttpURLConnection
+                    try {
+                        connection.connectTimeout = 3500
+                        connection.readTimeout = 5000
+                        connection.requestMethod = "GET"
+                        connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.5")
+                        connection.setRequestProperty("Accept", "text/plain,*/*")
+                        val code = connection.responseCode
+                        if (code !in 200..299) emptyList()
+                        else connection.inputStream.bufferedReader().use { reader ->
+                            ServerScanSupport.parseCandidates(reader.readText())
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            }
+            val results = executor.invokeAll(tasks, 7, TimeUnit.SECONDS)
+            val found = LinkedHashSet<String>()
+            results.forEach { future ->
+                if (!future.isCancelled) runCatching { found.addAll(future.get()) }
+            }
+            return found.take(40)
+        } finally {
+            executor.shutdownNow()
         }
-        return found.take(40)
+    }
+
+    private fun measureCandidates(candidates: List<String>): List<Pair<String, Long>> {
+        if (candidates.isEmpty()) return emptyList()
+        val executor = Executors.newFixedThreadPool(min(10, candidates.size))
+        try {
+            val tasks = candidates.map { uri ->
+                Callable {
+                    val latency = tcpLatency(serverHost(uri), serverPort(uri))
+                    if (latency != null) uri to latency else null
+                }
+            }
+            val results = executor.invokeAll(tasks, 2500, TimeUnit.MILLISECONDS)
+            return results.mapNotNull { future ->
+                if (future.isCancelled) null else runCatching { future.get() }.getOrNull()
+            }.sortedBy { it.second }
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     private fun tcpLatency(host: String, port: Int): Long? {
         if (host.isBlank() || port !in 1..65535) return null
         return try {
             val start = System.nanoTime()
-            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 2500) }
+            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1500) }
             (System.nanoTime() - start) / 1_000_000
         } catch (_: Exception) { null }
     }
 
-    private fun serverHost(uri: String): String = try {
-        val authority = uri.removePrefix("vless://").substringBefore('?').substringBefore('#').substringAfter('@')
-        if (authority.startsWith("[")) authority.substringAfter('[').substringBefore(']')
-        else authority.substringBefore(':')
-    } catch (_: Exception) { "—" }
+    private fun serverHost(uri: String): String = ServerScanSupport.host(uri)
 
-    private fun serverPort(uri: String): Int = try {
-        val authority = uri.removePrefix("vless://").substringBefore('?').substringBefore('#').substringAfter('@')
-        if (authority.startsWith("[")) authority.substringAfter("]:").substringBefore('/').toInt()
-        else authority.substringAfter(':').substringBefore('/').toInt()
-    } catch (_: Exception) { -1 }
+    private fun serverPort(uri: String): Int = ServerScanSupport.port(uri)
+
+
 
     private fun runSpeedTest() {
         if (!isVpnTransportActive() || state != UiState.ON) {
