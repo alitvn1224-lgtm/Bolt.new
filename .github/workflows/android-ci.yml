@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, ui/android-studio-ready]
+    branches: [main, ui/android-studio-ready, fix/parallel-server-scan]
   workflow_dispatch:
 
 permissions:

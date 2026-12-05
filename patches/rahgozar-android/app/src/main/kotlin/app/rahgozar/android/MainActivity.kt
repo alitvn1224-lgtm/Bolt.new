@@ -324,8 +324,9 @@ class MainActivity : Activity() {
                 failure = e.message ?: "خطای اتصال"
             } finally {
                 runOnUiThread {
-                    if (success != null) {
-                        selectedUri = success
+                    val connectedUri = success
+                    if (connectedUri != null) {
+                        selectedUri = connectedUri
                         selectedLatency = successLatency
                         connectedAt = System.currentTimeMillis()
                         state = UiState.ON
