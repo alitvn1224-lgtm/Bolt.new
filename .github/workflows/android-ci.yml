@@ -37,6 +37,14 @@ jobs:
       - name: Extract source archive
         run: unzip -q rahgozar-android.zip
 
+      - name: Inspect source for engine integration
+        working-directory: rahgozar-android
+        run: |
+          find app/src/main -type f -maxdepth 10 -print
+          for f in app/build.gradle.kts app/src/main/java/app/rahgozar/core/TunnelEngine.kt app/src/main/java/app/rahgozar/core/RahgozarVpnService.kt app/src/main/AndroidManifest.xml; do
+            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,260p' "$f"; fi
+          done
+
       - name: Build and test
         working-directory: rahgozar-android
         run: gradle assembleDebug testDebugUnitTest --stacktrace
