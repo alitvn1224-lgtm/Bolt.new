@@ -180,6 +180,9 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun lookupUser(username: String?): PlatformUser = error("user lookup unavailable")
     override fun registerMyInterface(name: String?) {}
 
+    // libbox may emit optional platform notifications; the VPN foreground notification is managed by RahgozarVpnService.
+    override fun sendNotification(notification: io.nekohasekai.libbox.Notification) {}
+
     override fun cancelNotification(identifier: String, typeID: Int) {
         vpn.getSystemService(android.app.NotificationManager::class.java).cancel(identifier, typeID)
     }
