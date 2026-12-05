@@ -37,6 +37,14 @@ jobs:
       - name: Extract source archive
         run: unzip -q rahgozar-android.zip
 
+      - name: Upload extracted VPN source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-extracted-source
+          path: rahgozar-android/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Inspect source for engine integration
         working-directory: rahgozar-android
         run: |
