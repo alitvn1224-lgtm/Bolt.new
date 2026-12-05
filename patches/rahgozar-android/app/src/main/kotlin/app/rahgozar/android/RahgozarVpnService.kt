@@ -27,6 +27,7 @@ class RahgozarVpnService : VpnService() {
             ACTION_SET_FALLBACKS -> {
                 fallbacks = intent.getStringArrayListExtra(EXTRA_FALLBACKS) ?: emptyList()
                 lastStatus = "اتصال فعال است؛ ${fallbacks.size} سرور جایگزین آماده"
+                startMonitor()
                 return START_STICKY
             }
         }
@@ -46,7 +47,6 @@ class RahgozarVpnService : VpnService() {
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
             )
-            startMonitor()
         } catch (e: Exception) {
             Log.e(TAG, "VPN start failed", e)
             stopEngineOnly()
