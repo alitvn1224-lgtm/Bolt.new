@@ -105,7 +105,11 @@ class MainActivity : Activity() {
                     }
                     if (probeTunnel()) {
                         setStatus("اتصال برقرار شد؛ سرور ${index + 1} پاسخ واقعی داد.")
-                        append("آزمایش HTTPS از داخل تونل موفق بود؛ اتصال حفظ شد.")
+                        val fallbackIntent = Intent(this@MainActivity, RahgozarVpnService::class.java)
+                            .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
+                            .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(candidates.drop(index + 1)))
+                        startService(fallbackIntent)
+                        append("آزمایش HTTPS از داخل تونل موفق بود؛ سرورهای جایگزین برای قطع احتمالی ذخیره شدند.")
                         return@thread
                     }
                     append("این سرور از داخل تونل پاسخ نداد؛ سرور بعدی آزمایش می‌شود.")
