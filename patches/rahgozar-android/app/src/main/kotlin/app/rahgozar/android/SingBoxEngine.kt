@@ -61,7 +61,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         val authority = noFragment.substringBefore('?')
         val query = noFragment.substringAfter('?', "")
         val uuid = authority.substringBefore('@')
-        val endpoint = authority.substringAfter('@')
+        val endpoint = authority.substringAfter('@').substringBefore('/')
         val host: String
         val port: Int
         if (endpoint.startsWith("[")) {
@@ -80,13 +80,14 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         val outbound = JSONObject().apply {
             put("type", "vless"); put("tag", "proxy"); put("server", host); put("server_port", port)
             put("uuid", uuid); put("packet_encoding", "xudp")
+            params["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
             if (security == "tls" || security == "reality") put("tls", JSONObject().apply {
                 put("enabled", true); put("server_name", params["sni"] ?: params["servername"] ?: host)
                 if (security == "reality") put("reality", JSONObject().apply {
                     put("enabled", true); put("public_key", params["pbk"] ?: params["publicKey"] ?: "")
                     put("short_id", params["sid"] ?: params["shortId"] ?: "")
                 })
-                params["fp"]?.let { put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
+                params["fp"]?.takeIf { it.isNotBlank() && it != "unsafe" }?.let { put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
             })
             when (params["type"]) {
                 "ws" -> put("transport", JSONObject().apply {
