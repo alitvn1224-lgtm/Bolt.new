@@ -104,12 +104,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     put("type", "httpupgrade"); put("path", params["path"] ?: "/")
                     params["host"]?.let { put("host", it) }
                 })
-                "xhttp", "http" -> put("transport", JSONObject().apply {
-                    // XHTTP links map to sing-box's HTTP transport.
+                "http" -> put("transport", JSONObject().apply {
                     put("type", "http")
                     put("path", params["path"] ?: "/")
                     params["host"]?.let { put("host", it) }
                 })
+                "xhttp" -> error("این نسخهٔ موتور sing-box از XHTTP پشتیبانی نمی‌کند")
             }
         }
         require(security != "reality" || (!params["pbk"].isNullOrBlank() && !params["sid"].isNullOrBlank())) {
