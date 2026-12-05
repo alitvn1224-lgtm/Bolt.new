@@ -207,7 +207,11 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun writeDebugMessage(message: String?) { Log.d(TAG, message.orEmpty()) }
     override fun connectSSHAgent(): Int = -1
 
-    companion object {\n        private const val TAG = "RahgozarSingBox"\n        private val LIBBOX_LOCK = Any()\n        @Volatile private var libboxInitialized = false\n    }
+    companion object {
+        private const val TAG = "RahgozarSingBox"
+        private val LIBBOX_LOCK = Any()
+        @Volatile private var libboxInitialized = false
+    }
 }
 
 private fun io.nekohasekai.libbox.RoutePrefix.toIpPrefix(): android.net.IpPrefix =
