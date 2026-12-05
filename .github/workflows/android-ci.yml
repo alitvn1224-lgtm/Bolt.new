@@ -37,6 +37,9 @@ jobs:
       - name: Extract source archive
         run: unzip -q rahgozar-android.zip
 
+      - name: Overlay real sing-box Android integration
+        run: cp -R patches/rahgozar-android/. rahgozar-android/
+
       - name: Upload extracted VPN source for review
         uses: actions/upload-artifact@v4
         with:
