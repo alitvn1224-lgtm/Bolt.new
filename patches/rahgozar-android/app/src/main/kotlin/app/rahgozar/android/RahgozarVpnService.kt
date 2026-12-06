@@ -15,6 +15,7 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var engine: SingBoxEngine? = null
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
+    @Volatile private var activeUri: String? = null
     private var monitor: Thread? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -25,7 +26,12 @@ class RahgozarVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             ACTION_SET_FALLBACKS -> {
-                fallbacks = intent.getStringArrayListExtra(EXTRA_FALLBACKS) ?: emptyList()
+                val incoming = intent.getStringArrayListExtra(EXTRA_FALLBACKS) ?: emptyList()
+                fallbacks = AdaptiveConnectionPlanner.rank(
+                    incoming,
+                    emptyMap(),
+                    ServerHealthRegistry.ledger.snapshot()
+                )
                 lastStatus = "اتصال فعال است؛ ${fallbacks.size} سرور جایگزین آماده"
                 startMonitor()
                 return START_STICKY
@@ -42,6 +48,7 @@ class RahgozarVpnService : VpnService() {
             stopEngineOnly()
             val instance = SingBoxEngine(this)
             engine = instance
+            activeUri = uri
             instance.start(this, uri)
             lastStatus = "موتور sing-box اجرا شد؛ در حال بررسی تونل"
             getSystemService(NotificationManager::class.java).notify(
@@ -62,15 +69,24 @@ class RahgozarVpnService : VpnService() {
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
+            var intervalMs = 30_000L
             while (monitorRunning) {
-                try { Thread.sleep(30000) } catch (_: InterruptedException) { break }
+                try { Thread.sleep(intervalMs) } catch (_: InterruptedException) { break }
                 if (!monitorRunning) break
                 if (probeTunnel()) {
                     failures = 0
+                    intervalMs = 30_000L
                     lastStatus = "اتصال فعال است"
                 } else {
                     failures++
-                    lastStatus = "پاسخ سرور ضعیف است؛ بررسی مجدد ($failures/2)"
+                    intervalMs = RetryBackoff.delayMs(
+                        attempt = failures,
+                        baseDelayMs = 12_000L,
+                        maxDelayMs = 60_000L,
+                        jitterRatio = 0.15,
+                        jitterUnit = ((failures * 37) % 100) / 100.0
+                    )
+                    lastStatus = "پاسخ مسیر ضعیف است؛ بررسی مجدد ($failures/2)"
                     if (failures >= 2) {
                         failures = 0
                         if (!switchToFallback()) {
@@ -87,20 +103,31 @@ class RahgozarVpnService : VpnService() {
         while (monitorRunning && fallbacks.isNotEmpty()) {
             val next = fallbacks.first()
             fallbacks = fallbacks.drop(1)
+            activeUri?.let { ServerHealthRegistry.ledger.recordFailure(it) }
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
             stopEngineOnly()
             try {
                 val replacement = SingBoxEngine(this)
                 engine = replacement
+                activeUri = next
                 replacement.start(this, next)
-                Thread.sleep(5000)
+                Thread.sleep(RetryBackoff.delayMs(
+                    attempt = 0,
+                    baseDelayMs = 2_000L,
+                    maxDelayMs = 2_000L,
+                    jitterRatio = 0.10,
+                    jitterUnit = ((next.hashCode().toLong() and 0x7fffffffL) % 1000L) / 1000.0
+                ))
                 if (probeTunnel()) {
+                    ServerHealthRegistry.ledger.recordSuccess(next)
                     lastStatus = "به سرور جایگزین متصل شد"
                     updateNotification("اتصال برقرار است")
                     return true
                 }
+                ServerHealthRegistry.ledger.recordFailure(next)
             } catch (e: Exception) {
+                ServerHealthRegistry.ledger.recordFailure(next)
                 Log.w(TAG, "Fallback failed", e)
             }
             stopEngineOnly()
@@ -108,26 +135,7 @@ class RahgozarVpnService : VpnService() {
         return false
     }
 
-    private fun probeTunnel(): Boolean {
-        for (address in listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://connectivitycheck.gstatic.com/generate_204"
-        )) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(address).openConnection() as HttpURLConnection
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.instanceFollowRedirects = false
-                connection.connect()
-                if (connection.responseCode == 204) return true
-            } catch (_: Exception) {
-            } finally {
-                connection?.disconnect()
-            }
-        }
-        return false
-    }
+    private fun probeTunnel(): Boolean = TunnelHealthProbe.verify()
 
     private fun updateNotification(message: String) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -150,6 +158,7 @@ class RahgozarVpnService : VpnService() {
     private fun stopEngineOnly() {
         runCatching { engine?.stop() }
         engine = null
+        activeUri = null
     }
 
     private fun stopForegroundCompat() {

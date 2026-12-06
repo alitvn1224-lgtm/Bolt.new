@@ -296,10 +296,13 @@ class MainActivity : Activity() {
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("فهرست سرورها دریافت نشد")
 
-                val measured = measureCandidates(candidates.take(20))
-                val chosenFirst = listOfNotNull(selectedUri?.takeIf { it in candidates })
-                val ordered = (chosenFirst + measured.map { it.first } + candidates.take(5))
-                    .distinct().take(8)
+                val measured = measureCandidates(candidates.take(32))
+                val ordered = AdaptiveConnectionPlanner.rank(
+                    candidates = candidates,
+                    tcpLatencyMs = measured.toMap(),
+                    health = ServerHealthRegistry.ledger.snapshot(),
+                    selectedUri = selectedUri
+                ).take(12)
                 if (ordered.isEmpty()) throw IllegalStateException("سروری برای آزمایش وجود ندارد")
 
                 for ((index, uri) in ordered.withIndex()) {
@@ -399,28 +402,8 @@ class MainActivity : Activity() {
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
-    private fun probeTunnel(): Boolean {
-        if (!isVpnTransportActive()) return false
-        for (address in listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://connectivitycheck.gstatic.com/generate_204"
-        )) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(address).openConnection() as HttpURLConnection
-                connection.connectTimeout = 1800
-                connection.readTimeout = 1800
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-                connection.connect()
-                if (connection.responseCode == 204) return true
-            } catch (_: Exception) {
-            } finally {
-                connection?.disconnect()
-            }
-        }
-        return false
-    }
+    private fun probeTunnel(): Boolean =
+        isVpnTransportActive() && TunnelHealthProbe.verify()
 
     private fun fetchCandidates(): List<String> {
         val executor = Executors.newFixedThreadPool(sources.size)
