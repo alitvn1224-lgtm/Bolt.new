@@ -1,36 +1,31 @@
 package app.rahgozar.android
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SingBoxDnsConfigTest {
     @Test
-    fun usesSingBox114DnsServerSchemaAndEncryptedProxyDetour() {
-        val config = SingBoxDnsConfig.build()
-        val servers = config.getJSONArray("servers")
-        assertEquals(2, servers.length())
+    fun usesSingBox114TypedDnsServersAndEncryptedProxyDetour() {
+        val config = SingBoxDnsConfig.settings()
+        assertEquals(2, config.servers.size)
 
-        val bootstrap = servers.getJSONObject(0)
-        assertEquals("local", bootstrap.getString("type"))
-        assertEquals("dns-bootstrap", bootstrap.getString("tag"))
+        val bootstrap = config.servers[0]
+        assertEquals("local", bootstrap.type)
+        assertEquals("dns-bootstrap", bootstrap.tag)
+        assertNull(bootstrap.detour)
 
-        val encrypted = servers.getJSONObject(1)
-        assertEquals("https", encrypted.getString("type"))
-        assertEquals("dns-remote", encrypted.getString("tag"))
-        assertEquals("1.1.1.1", encrypted.getString("server"))
-        assertEquals(443, encrypted.getInt("server_port"))
-        assertEquals("/dns-query", encrypted.getString("path"))
-        assertEquals("proxy", encrypted.getString("detour"))
-        assertEquals(
-            "cloudflare-dns.com",
-            encrypted.getJSONObject("tls").getString("server_name")
-        )
-        assertTrue(encrypted.getJSONObject("tls").getBoolean("enabled"))
+        val encrypted = config.servers[1]
+        assertEquals("https", encrypted.type)
+        assertEquals("dns-remote", encrypted.tag)
+        assertEquals("1.1.1.1", encrypted.server)
+        assertEquals(443, encrypted.serverPort)
+        assertEquals("/dns-query", encrypted.path)
+        assertEquals("cloudflare-dns.com", encrypted.tlsServerName)
+        assertEquals("proxy", encrypted.detour)
 
-        assertEquals("dns-remote", config.getString("final"))
-        assertEquals("5s", config.getString("timeout"))
-        assertFalse(encrypted.has("address"))
+        assertEquals("dns-remote", config.final)
+        assertEquals("5s", config.timeout)
+        assertEquals(4096, config.cacheCapacity)
     }
 }
