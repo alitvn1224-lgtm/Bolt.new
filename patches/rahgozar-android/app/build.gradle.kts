@@ -13,18 +13,10 @@ android {
         targetSdk = 34
         versionCode = 3
         versionName = "0.3.0"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
-    // Build small installable APKs for the two Android phone ABIs.
-    // Avoid bundling desktop x86 libraries or a huge universal APK.
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = true
-        }
-    }
+    // Ship one compact APK for modern 64-bit ARM Android phones.
 
     buildTypes { release { isMinifyEnabled = false } }
 
