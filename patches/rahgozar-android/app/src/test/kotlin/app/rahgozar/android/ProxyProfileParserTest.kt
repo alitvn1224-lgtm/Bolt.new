@@ -3,6 +3,7 @@ package app.rahgozar.android
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ProxyProfileParserTest {
@@ -51,6 +52,23 @@ class ProxyProfileParserTest {
         assertEquals(8388, profile.port)
         assertEquals("chacha20-ietf-poly1305", profile.method)
         assertEquals("password", profile.password)
+    }
+
+    @Test
+    fun rejectsUnsupportedXhttpTransportBeforeConnectionAttempt() {
+        val uri = "vless://11111111-1111-1111-1111-111111111111@edge.example:443?security=tls&type=xhttp"
+        assertThrows(IllegalArgumentException::class.java) {
+            ProxyProfileParser.parse(uri)
+        }
+    }
+
+    @Test
+    fun rejectsVmessPortsOutsideTcpPortRange() {
+        val json = """{"add":"edge.example","port":70000,"id":"11111111-1111-1111-1111-111111111111","net":"tcp"}"""
+        val encoded = Base64.getEncoder().encodeToString(json.toByteArray())
+        assertThrows(IllegalArgumentException::class.java) {
+            ProxyProfileParser.parse("vmess://$encoded")
+        }
     }
 
     @Test

@@ -53,6 +53,17 @@ internal object ProxyProfileParser {
             "vmess" -> parseVmess(raw)
             "ss" -> parseShadowsocks(raw)
             else -> parseUriProfile(raw, scheme)
+        }.also(::validateTransport)
+    }
+
+    private fun validateTransport(profile: ProxyProfile) {
+        val transport = profile.transportType?.lowercase()?.takeIf { it.isNotBlank() && it != "tcp" }
+            ?: return
+        require(profile.type in setOf("vless", "trojan", "vmess")) {
+            "این پروتکل از انتقال سفارشی پشتیبانی نمی‌کند"
+        }
+        require(transport in setOf("ws", "grpc", "httpupgrade", "http")) {
+            "انتقال $transport در این نسخه پشتیبانی نمی‌شود"
         }
     }
 
@@ -157,6 +168,7 @@ internal object ProxyProfileParser {
             ?: throw IllegalArgumentException("آدرس VMess در لینک وجود ندارد")
         val port = json.optString("port").toIntOrNull()
             ?: throw IllegalArgumentException("پورت VMess معتبر نیست")
+        require(port in 1..65535) { "پورت VMess معتبر نیست" }
         val uuid = json.optString("id").takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("شناسه VMess در لینک وجود ندارد")
         val network = json.optString("net").lowercase().takeIf { it.isNotBlank() && it != "tcp" }

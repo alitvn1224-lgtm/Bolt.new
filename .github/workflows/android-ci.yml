@@ -66,6 +66,36 @@ jobs:
         working-directory: rahgozar-android
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
+      - name: Summarize JVM unit-test results
+        if: success()
+        working-directory: rahgozar-android
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
+          if not files:
+              raise SystemExit("No JVM unit-test XML reports were generated")
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          for path in files:
+              root = ET.parse(path).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+          print("JVM unit tests: {tests}, failures: {failures}, errors: {errors}, skipped: {skipped}".format(**totals))
+          if totals["tests"] == 0 or totals["failures"] or totals["errors"]:
+              raise SystemExit("JVM unit-test report indicates a failure")
+          PY
+
+      - name: Upload JVM unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-jvm-test-reports
+          path: rahgozar-android/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
