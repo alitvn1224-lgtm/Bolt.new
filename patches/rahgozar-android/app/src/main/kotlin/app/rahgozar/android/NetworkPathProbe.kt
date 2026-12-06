@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -69,8 +70,8 @@ internal object NetworkPathProbe {
     private fun probe(canary: Canary, deadline: Long): NetworkProbeTrace {
         val dnsBudget = remaining(deadline)
         if (dnsBudget <= 0) return NetworkProbeTrace()
-        val addresses = resolve(canary.host, dnsBudget)
-            ?: return NetworkProbeTrace(dnsResolved = false)
+        val resolution = resolve(canary.host, dnsBudget) ?: return NetworkProbeTrace()
+        val addresses = resolution.getOrNull() ?: return NetworkProbeTrace(dnsResolved = false)
         if (addresses.isEmpty()) return NetworkProbeTrace(dnsResolved = false)
 
         var rawSocket: Socket? = null
@@ -189,15 +190,21 @@ internal object NetworkPathProbe {
         }
     }
 
-    private fun resolve(host: String, timeoutMs: Int): Array<InetAddress>? {
+    private fun resolve(host: String, timeoutMs: Int): Result<Array<InetAddress>>? {
         val task = FutureTask { InetAddress.getAllByName(host) }
         val worker = Thread(task, "RahgozarDnsProbe").apply { isDaemon = true }
         worker.start()
         return try {
-            task.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        } catch (_: Exception) {
+            Result.success(task.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS))
+        } catch (_: TimeoutException) {
             task.cancel(true)
             null
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            task.cancel(true)
+            null
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
