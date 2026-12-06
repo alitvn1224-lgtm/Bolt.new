@@ -122,7 +122,7 @@ internal object ProxyProfileParser {
     }
 
     private fun parseShadowsocks(raw: String): ProxyProfile {
-        var uri = URI(raw)
+        var uri = URI(raw.substringBefore('#'))
         if (uri.host.isNullOrBlank()) {
             val encoded = raw.substringAfter("://").substringBefore('#')
             val decoded = decodeBase64(encoded)

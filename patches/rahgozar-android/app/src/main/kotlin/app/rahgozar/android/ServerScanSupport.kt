@@ -21,6 +21,7 @@ internal object ServerScanSupport {
             .map { it.trim() }
             .filter { ProxyProfileParser.isSupportedScheme(it) }
             .filterNot { it.contains("type=xhttp", ignoreCase = true) }
+            .filter { candidate -> runCatching { ProxyProfileParser.parse(candidate) }.isSuccess }
             .distinct()
             .take(60)
             .toList()

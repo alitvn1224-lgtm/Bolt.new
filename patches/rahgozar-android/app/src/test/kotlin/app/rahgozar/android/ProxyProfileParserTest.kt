@@ -57,9 +57,9 @@ class ProxyProfileParserTest {
     fun scannerAcceptsMultipleSchemesAndDeduplicates() {
         val vless = "vless://11111111-1111-1111-1111-111111111111@a.example:443?security=tls"
         val trojan = "trojan://secret@b.example:443?sni=b.example"
-        val body = "# list\n$vless\n$trojan\n$vless\nvmess://eyJ2IjoiMiJ9"
+        val body = "# list\n$vless\n$trojan\n$vless"
         val candidates = ServerScanSupport.parseCandidates(body)
-        assertEquals(3, candidates.size)
+        assertEquals(2, candidates.size)
         assertTrue(candidates[0].startsWith("vless://"))
         assertTrue(candidates[1].startsWith("trojan://"))
     }
