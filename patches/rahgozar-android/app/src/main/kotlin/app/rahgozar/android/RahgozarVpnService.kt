@@ -4,12 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicBoolean
 
 class RahgozarVpnService : VpnService() {
     override fun onCreate() {
@@ -22,6 +26,33 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var monitorRunning = false
     @Volatile private var activeUri: String? = null
     private var monitor: Thread? = null
+    private val networkChanged = AtomicBoolean(false)
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        ServerHealthStore.initialize(this)
+        connectivityManager = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                networkChanged.set(true)
+            }
+
+            override fun onLost(network: Network) {
+                networkChanged.set(true)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    networkChanged.set(true)
+                }
+            }
+        }
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(callback) }
+            .onSuccess { networkCallback = callback }
+            .onFailure { Log.w(TAG, "Network callback registration failed", it) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -76,8 +107,14 @@ class RahgozarVpnService : VpnService() {
             var failures = 0
             var intervalMs = 30_000L
             while (monitorRunning) {
-                try { Thread.sleep(intervalMs) } catch (_: InterruptedException) { break }
+                val deadline = System.currentTimeMillis() + intervalMs
+                while (monitorRunning && !networkChanged.get() && System.currentTimeMillis() < deadline) {
+                    try { Thread.sleep(500L) } catch (_: InterruptedException) {
+                        if (!monitorRunning) break
+                    }
+                }
                 if (!monitorRunning) break
+                networkChanged.set(false)
                 if (probeTunnel()) {
                     failures = 0
                     intervalMs = 30_000L
@@ -200,7 +237,14 @@ class RahgozarVpnService : VpnService() {
     }
 
     override fun onRevoke() { stopTunnel(); super.onRevoke() }
-    override fun onDestroy() { stopTunnel(); super.onDestroy() }
+    override fun onDestroy() {
+        stopTunnel()
+        networkCallback?.let { callback ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
+        super.onDestroy()
+    }
 
     companion object {
         private const val TAG = "RahgozarVpn"
