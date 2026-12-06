@@ -142,6 +142,7 @@ class ConnectionIntelligenceTest {
         assertTrue(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, tlsFailure, alreadyAttempted = false))
         assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, tlsFailure, alreadyAttempted = true))
         assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile.copy(tlsEnabled = false), tlsFailure, false))
+        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile.copy(realityPublicKey = "reality-key"), tlsFailure, false))
         assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, null, false))
     }
 

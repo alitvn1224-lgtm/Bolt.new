@@ -114,6 +114,7 @@ internal object AdaptiveTlsFallbackPolicy {
         if (alreadyAttempted || diagnosis == null) return false
         if (!diagnosis.failures.contains(NetworkFailureStage.TLS_HANDSHAKE)) return false
         if (!profile.tlsEnabled || profile.type !in setOf("vless", "trojan", "vmess")) return false
+        if (!profile.realityPublicKey.isNullOrBlank()) return false
         return profile.transportType.isNullOrBlank() ||
             profile.transportType.lowercase() in setOf("tcp", "ws", "grpc", "httpupgrade", "http")
     }
