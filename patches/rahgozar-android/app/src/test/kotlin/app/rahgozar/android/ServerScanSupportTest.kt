@@ -31,7 +31,7 @@ class ServerScanSupportTest {
     @Test
     fun parsesIpv4HostnameAndIpv6Endpoints() {
         val ipv4 = "vless://id@edge.example.net:8443?security=tls"
-        val ipv6 = "vless://id@[2001:db8::1]:443?security=reality"
+        val ipv6 = "vless://id@[2001:db8::1]:443?security=reality&pbk=testPublicKey&sid=abcd"
 
         assertEquals("edge.example.net", ServerScanSupport.host(ipv4))
         assertEquals(8443, ServerScanSupport.port(ipv4))
