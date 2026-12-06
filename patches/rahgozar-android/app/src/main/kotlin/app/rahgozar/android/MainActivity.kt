@@ -63,7 +63,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (active) {
                     state = UiState.ON
-                    connectedAt = 0L // زمان شروع اتصال از اجرای قبلی در دسترس نیست.
+                    connectedAt = 0L // The previous session start time is unavailable.
                 } else {
                     state = UiState.OFF
                 }
@@ -179,7 +179,7 @@ class MainActivity : Activity() {
     private fun scanServers() {
         if (!busy.compareAndSet(false, true)) return
         setBusy(true)
-        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "در حال Scan Servers…")
+        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "Scanning servers…")
         thread(name = "vpn-server-scan") {
             var found: List<String> = emptyList()
             var measured: List<Pair<String, Long>> = emptyList()
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
                 found = fetchCandidates()
                 measured = measureCandidates(found.take(32))
             } catch (e: Exception) {
-                failure = e.message ?: "خطا در Scan Servers"
+                failure = e.message ?: "Server scan failed"
             }
             runOnUiThread {
                 serverUris = found
@@ -199,11 +199,11 @@ class MainActivity : Activity() {
                 when {
                     failure != null -> renderInfo(failure)
                     measured.isNotEmpty() -> {
-                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ پاسخ TCP: ${measured.size}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Found ${found.size} servers; TCP responsive: ${measured.size}", Toast.LENGTH_LONG).show()
                         showMeasuredServers(measured)
                     }
                     else -> {
-                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ No responsive server found", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Found ${found.size} servers; no responsive server found", Toast.LENGTH_LONG).show()
                         renderInfo("No responsive server found")
                     }
                 }
@@ -224,7 +224,7 @@ class MainActivity : Activity() {
 
     private fun showServerPicker() {
         if (serverUris.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("هنوز Could not retrieve server listه است. ابتدا Scan Servers را اجرا کن.")
+            AlertDialog.Builder(this).setMessage("No server list yet. Run Scan Servers first.")
                 .setPositiveButton("Scan", null).show()
             return
         }
@@ -236,7 +236,7 @@ class MainActivity : Activity() {
             selectedUri = serverUris[which]
             selectedLatency = null
             renderInfo()
-            Toast.makeText(this, "سرور انتخاب شد؛ برای اتصال، Auto Connect را بزن.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Server selected. Tap Auto Connect to connect.", Toast.LENGTH_SHORT).show()
         }.setNegativeButton("Close", null).show()
     }
 
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
 
                 for ((index, uri) in ordered.withIndex()) {
                     runOnUiThread {
-                        setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${ordered.size}…")
+                        setStatus(UiState.CONNECTING, "Testing server ${index + 1} of ${ordered.size}…")
                     }
                     startVpn(uri)
                     if (awaitTunnel(12_000)) {
@@ -293,7 +293,7 @@ class MainActivity : Activity() {
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
-                if (success == null) failure = "Connection not verified. Engine status: ${RahgozarVpnService.lastStatus}؛ تشخیص network: ${RahgozarVpnService.lastDiagnosisSummary}"
+                if (success == null) failure = "Connection not verified. Engine: ${RahgozarVpnService.lastStatus}; network: ${RahgozarVpnService.lastDiagnosisSummary}"
             } catch (e: Exception) {
                 failure = e.message ?: "Connection error"
             } finally {
@@ -451,13 +451,13 @@ class MainActivity : Activity() {
 
     private fun runSpeedTest() {
         if (!isVpnTransportActive() || state != UiState.ON) {
-            Toast.makeText(this, "برای Speed Test ابتدا VPN را وصل کن.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Connect the VPN before running a speed test.", Toast.LENGTH_SHORT).show()
             return
         }
         if (!busy.compareAndSet(false, true)) return
         setBusy(true)
         thread(name = "vpn-speed-test") {
-            var result = "Speed Test ناموفق بود"
+            var result = "Speed test failed"
             try {
                 val url = URL("https://speed.cloudflare.com/__down?bytes=1000000")
                 val c = url.openConnection() as HttpURLConnection
@@ -489,11 +489,11 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Settings").setItems(items) { _, which ->
             if (which == 0) {
                 AlertDialog.Builder(this).setTitle("Service Status")
-                    .setMessage("Engine status: ${RahgozarVpnService.lastStatus}\nVPN tunnel: ${if (isVpnTransportActive()) "Active" else "غیرActive"}")
+                    .setMessage("Engine: ${RahgozarVpnService.lastStatus}\nVPN tunnel: ${if (isVpnTransportActive()) "Active" else "Inactive"}")
                     .setPositiveButton("OK", null).show()
             } else {
                 AlertDialog.Builder(this).setTitle("Rahgozar VPN")
-                    .setMessage("رابط کاربری رهگذر؛ موتور اتصال sing-box. سرورهای عمومی ناشناس‌اند و برای حساب‌های حساس توصیه نمی‌شوند.")
+                    .setMessage("Rahgozar uses the sing-box engine. Public servers are untrusted and are not recommended for sensitive accounts.")
                     .setPositiveButton("OK", null).show()
             }
         }.setNegativeButton("Close", null).show()
