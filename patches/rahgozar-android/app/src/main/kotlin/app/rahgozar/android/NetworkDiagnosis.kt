@@ -36,9 +36,10 @@ internal enum class RecoveryHint {
 internal data class NetworkDiagnosis(
     val failures: Set<NetworkFailureStage>,
     val recoveryHints: List<RecoveryHint>,
-    val measurementCoverage: Double
+    val measurementCoverage: Double,
+    val verifiedHealthy: Boolean
 ) {
-    val healthy: Boolean get() = failures.isEmpty()
+    val healthy: Boolean get() = verifiedHealthy && failures.isEmpty()
 }
 
 /**
@@ -103,7 +104,13 @@ internal object NetworkFailureClassifier {
 
         val measurementCoverage = (measured.toDouble() / 5.0).coerceIn(0.0, 1.0)
 
-        return NetworkDiagnosis(failures, hints.toList(), measurementCoverage)
+        val verifiedHealthy = trace.dnsResolved == true &&
+            trace.tcpConnected == true &&
+            trace.tlsHandshakeCompleted == true &&
+            trace.httpStatusCode?.let { it in 200..299 } == true &&
+            !trace.httpBlockPageDetected
+
+        return NetworkDiagnosis(failures, hints.toList(), measurementCoverage, verifiedHealthy)
     }
 }
 

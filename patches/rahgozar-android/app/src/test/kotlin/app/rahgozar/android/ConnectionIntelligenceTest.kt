@@ -81,6 +81,13 @@ class ConnectionIntelligenceTest {
     }
 
     @Test
+    fun classifierNeverTreatsNoMeasurementsAsHealthy() {
+        val diagnosis = NetworkFailureClassifier.classify(NetworkProbeTrace())
+        assertFalse(diagnosis.healthy)
+        assertEquals(0.0, diagnosis.measurementCoverage, 0.0)
+    }
+
+    @Test
     fun classifierDistinguishesDnsFailureFromLaterStages() {
         val diagnosis = NetworkFailureClassifier.classify(
             NetworkProbeTrace(dnsResolved = false, tcpConnected = null, tlsHandshakeCompleted = null)
