@@ -15,6 +15,10 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONObject
 import android.widget.*
 import java.net.HttpURLConnection
 import java.net.Socket
@@ -34,12 +38,8 @@ class MainActivity : Activity() {
     private var connectedAt = 0L
     private var serverUris: List<String> = emptyList()
     private val busy = AtomicBoolean(false)
-    private lateinit var statusText: TextView
-    private lateinit var infoText: TextView
-    private lateinit var orb: OrbView
-    private lateinit var scanButton: TextView
-    private lateinit var autoButton: TextView
-    private val actionButtons = mutableListOf<TextView>()
+    private lateinit var webView: WebView
+    private var uiReady = false
     private val handler = Handler(Looper.getMainLooper())
     private val sources = listOf(
         "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
@@ -90,133 +90,96 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen(): View {
-        val frame = FrameLayout(this)
-        frame.addView(GradientBackground(this), FrameLayout.LayoutParams(-1, -1))
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(20), dp(8), dp(20), dp(12))
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.rgb(1, 3, 2))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = true
+            settings.allowContentAccess = true
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            addJavascriptInterface(UiBridge(), "Rahgozar")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    handler.postDelayed({ installUiBindings() }, 500)
+                }
+            }
+            loadUrl("file:///android_asset/VPN%20Home%20Screen.html")
         }
-        frame.addView(content, FrameLayout.LayoutParams(-1, -1))
-
-        statusText = TextView(this).apply {
-            text = "●  متصل نیست"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(0, dp(8), 0, dp(2))
-        }
-        content.addView(statusText, LinearLayout.LayoutParams(-1, dp(42)))
-
-        orb = OrbView(this)
-        orb.contentDescription = "اتصال یا قطع اتصال VPN"
-        content.addView(orb, LinearLayout.LayoutParams(-1, 0, 1f))
-        orb.isClickable = true
-        orb.isFocusable = true
-        orb.setOnClickListener { toggleVpn() }
-
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-
-        scanButton = glassButton("⌕", "اسکن سرورها") { scanServers() }
-        val choose = glassButton("◎", "انتخاب سرور") { showServerPicker() }
-        val speed = glassButton("◴", "تست سرعت") { runSpeedTest() }
-        autoButton = glassButton("ϟ", "اتصال خودکار") { autoConnect() }
-        val settings = glassButton("⚙", "تنظیمات") { showSettings() }
-
-        row1.addView(scanButton, buttonParams())
-        row1.addView(choose, buttonParams().apply { marginStart = dp(9) })
-        row2.addView(speed, buttonParams())
-        row2.addView(autoButton, buttonParams().apply { marginStart = dp(9) })
-        row3.addView(settings, LinearLayout.LayoutParams(dp(220), dp(48)))
-
-        content.addView(row1, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(7) })
-        content.addView(row2, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(9) })
-        content.addView(row3, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(9) })
-
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBackground(Color.argb(95, 0, 24, 20), Color.argb(130, 0, 205, 157), dp(24), dp(1))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-        }
-        val title = TextView(this).apply {
-            text = "اطلاعات اتصال   ⓘ"
-            textSize = 15f
-            gravity = Gravity.END
-            setTextColor(Color.rgb(0, 220, 220))
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        info.addView(title)
-        infoText = TextView(this).apply {
-            textSize = 13f
-            gravity = Gravity.RIGHT
-            setTextColor(Color.WHITE)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        }
-        info.addView(infoText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
-        content.addView(info, LinearLayout.LayoutParams(-1, dp(116)).apply { topMargin = dp(14) })
-        renderInfo()
-        return frame
+        return webView
     }
 
-    private fun buttonParams() = LinearLayout.LayoutParams(0, dp(48), 1f)
+    private fun installUiBindings() {
+        val script = """
+            (function(){
+              const root=document.querySelector('[data-document-role="page"]');
+              if(!root){setTimeout(()=>window.Rahgozar && window.Rahgozar.bindUi(),300);return;}
+              root.style.setProperty('width','100vw','important');
+              root.style.setProperty('height','100dvh','important');
+              root.style.setProperty('max-width','100vw','important');
+              const status=Array.from(root.querySelectorAll('span')).find(e=>e.textContent.trim()==='Not Connected');
+              if(status) status.id='rgStatus';
+              const buttons=Array.from(root.querySelectorAll('button'));
+              const actions=['selectServer','scanServers','autoConnect','speedTest','settings'];
+              buttons.slice(0,5).forEach((button,i)=>{if(button.dataset.rgBound)return;button.dataset.rgBound='1';button.addEventListener('click',()=>window.Rahgozar && window.Rahgozar[actions[i]]());});
+              const orb=root.querySelector('[role="img"]');
+              if(orb&&!orb.dataset.rgBound){orb.dataset.rgBound='1';orb.style.cursor='pointer';orb.addEventListener('click',()=>window.Rahgozar && window.Rahgozar.toggleVpn());}
+              const title=Array.from(root.querySelectorAll('div')).find(e=>e.childElementCount===1&&e.textContent.trim()==='Connection Info');
+              if(title&&title.nextElementSibling){const g=title.nextElementSibling;g.id='rgInfoGrid';const c=g.children;if(c.length>=4){c[0].id='rgServer';c[1].id='rgCountry';c[2].id='rgDuration';c[3].id='rgPing';}}
+              window.rahgozarSetStatus=(label)=>{const e=document.getElementById('rgStatus');if(e)e.textContent=label;};
+              window.rahgozarSetInfo=(server,country,duration,ping,extra)=>{const put=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};put('rgServer','Server: '+server);put('rgCountry','Country: '+country);put('rgDuration','Duration: '+duration);put('rgPing','Ping: '+ping);let x=document.getElementById('rgExtra');if(extra){if(!x){x=document.createElement('div');x.id='rgExtra';x.style.gridColumn='1 / -1';document.getElementById('rgInfoGrid')?.appendChild(x);}x.textContent=extra;}else if(x)x.remove();};
+              window.rahgozarSetBusy=(busy)=>buttons.forEach(x=>{x.disabled=busy;x.style.opacity=busy?'.55':'1';});
+              window.Rahgozar.bindUi=()=>{};
+              window.rahgozarSetStatus('Not Connected');
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
+        uiReady = true
+        renderState()
+        renderInfo()
+    }
 
-    private fun glassButton(icon: String, label: String, action: () -> Unit): TextView =
-        TextView(this).apply {
-            text = "$icon     $label"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            maxLines = 1
-            setTextColor(Color.rgb(236, 250, 247))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            background = roundedBackground(Color.argb(105, 0, 47, 39), Color.argb(115, 0, 190, 163), dp(18), dp(1))
-            setOnClickListener { if (!busy.get()) action() }
-            isClickable = true
-            isFocusable = true
-        }.also { actionButtons.add(it) }
-
-    private fun roundedBackground(fill: Int, stroke: Int, radius: Int, strokeWidth: Int): android.graphics.drawable.Drawable {
-        return android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = radius.toFloat()
-            setColor(fill)
-            setStroke(strokeWidth, stroke)
-        }
+    private inner class UiBridge {
+        @JavascriptInterface fun bindUi() { runOnUiThread { installUiBindings() } }
+        @JavascriptInterface fun selectServer() { runOnUiThread { showServerPicker() } }
+        @JavascriptInterface fun scanServers() { runOnUiThread { scanServers() } }
+        @JavascriptInterface fun autoConnect() { runOnUiThread { autoConnect() } }
+        @JavascriptInterface fun speedTest() { runOnUiThread { runSpeedTest() } }
+        @JavascriptInterface fun settings() { runOnUiThread { showSettings() } }
+        @JavascriptInterface fun toggleVpn() { runOnUiThread { toggleVpn() } }
     }
 
     private fun renderState() {
-        val (label, color) = when (state) {
-            UiState.OFF -> "●  متصل نیست" to Color.rgb(0, 220, 205)
-            UiState.CONNECTING -> "●  در حال اتصال…" to Color.rgb(65, 205, 255)
-            UiState.ON -> "●  متصل است" to Color.rgb(255, 105, 115)
-            UiState.DISCONNECTING -> "●  در حال قطع اتصال…" to Color.rgb(65, 205, 255)
+        val label = when (state) {
+            UiState.OFF -> "Not Connected"
+            UiState.CONNECTING -> "Connecting..."
+            UiState.ON -> "Connected"
+            UiState.DISCONNECTING -> "Disconnecting..."
         }
-        statusText.text = label
-        statusText.setTextColor(color)
-        orb.setConnected(state == UiState.ON)
+        if (::webView.isInitialized && uiReady) webView.evaluateJavascript("window.rahgozarSetStatus && window.rahgozarSetStatus(${JSONObject.quote(label)})", null)
         renderInfo()
     }
 
     private fun renderInfo(extra: String? = null) {
-        val uri = selectedUri
-        val host = uri?.let { serverHost(it) } ?: "انتخاب‌نشده"
-        val country = "نامشخص"
+        val host = selectedUri?.let { serverHost(it) } ?: "Not selected"
+        val country = "Unknown"
         val duration = if (connectedAt > 0 && state == UiState.ON) {
             val sec = ((System.currentTimeMillis() - connectedAt) / 1000).toInt()
             "%02d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
         } else "—"
         val ping = selectedLatency?.let { "$it ms" } ?: "—"
-        infoText.text = "سرور: $host        کشور: $country\nزمان اتصال: $duration        Ping: $ping" +
-            (extra?.let { "\n$it" } ?: "")
+        if (::webView.isInitialized && uiReady) {
+            val js = "window.rahgozarSetInfo && window.rahgozarSetInfo(${JSONObject.quote(host)},${JSONObject.quote(country)},${JSONObject.quote(duration)},${JSONObject.quote(ping)},${JSONObject.quote(extra ?: "")})"
+            webView.evaluateJavascript(js, null)
+        }
     }
-
     private fun scanServers() {
         if (!busy.compareAndSet(false, true)) return
         setBusy(true)
-        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "در حال اسکن سرورها…")
+        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "در حال Scan Servers…")
         thread(name = "vpn-server-scan") {
             var found: List<String> = emptyList()
             var measured: List<Pair<String, Long>> = emptyList()
@@ -225,7 +188,7 @@ class MainActivity : Activity() {
                 found = fetchCandidates()
                 measured = measureCandidates(found.take(32))
             } catch (e: Exception) {
-                failure = e.message ?: "خطا در اسکن سرورها"
+                failure = e.message ?: "خطا در Scan Servers"
             }
             runOnUiThread {
                 serverUris = found
@@ -240,8 +203,8 @@ class MainActivity : Activity() {
                         showMeasuredServers(measured)
                     }
                     else -> {
-                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ سرور پاسخ‌گو پیدا نشد", Toast.LENGTH_LONG).show()
-                        renderInfo("سرور پاسخ‌گو پیدا نشد")
+                        Toast.makeText(this, "فهرست: ${found.size} سرور؛ No responsive server found", Toast.LENGTH_LONG).show()
+                        renderInfo("No responsive server found")
                     }
                 }
                 busy.set(false)
@@ -251,30 +214,30 @@ class MainActivity : Activity() {
 
     private fun showMeasuredServers(measured: List<Pair<String, Long>>) {
         val labels = measured.mapIndexed { i, item -> "${i + 1}. ${serverHost(item.first)}  •  ${item.second} ms" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("سرورهای پاسخ‌گو")
+        AlertDialog.Builder(this).setTitle("Responsive Servers")
             .setItems(labels) { _, which ->
                 selectedUri = measured[which].first
                 selectedLatency = measured[which].second
                 renderInfo()
-            }.setNegativeButton("بستن", null).show()
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun showServerPicker() {
         if (serverUris.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("هنوز فهرست سرورها دریافت نشده است. ابتدا اسکن سرورها را اجرا کن.")
-                .setPositiveButton("اسکن", null).show()
+            AlertDialog.Builder(this).setMessage("هنوز Could not retrieve server listه است. ابتدا Scan Servers را اجرا کن.")
+                .setPositiveButton("Scan", null).show()
             return
         }
         val labels = serverUris.mapIndexed { i, uri ->
             val selected = if (uri == selectedUri) " ✓" else ""
             "${i + 1}. ${serverHost(uri)}:$selected"
         }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("انتخاب سرور").setItems(labels) { _, which ->
+        AlertDialog.Builder(this).setTitle("Select Server").setItems(labels) { _, which ->
             selectedUri = serverUris[which]
             selectedLatency = null
             renderInfo()
-            Toast.makeText(this, "سرور انتخاب شد؛ برای اتصال، اتصال خودکار را بزن.", Toast.LENGTH_SHORT).show()
-        }.setNegativeButton("بستن", null).show()
+            Toast.makeText(this, "سرور انتخاب شد؛ برای اتصال، Auto Connect را بزن.", Toast.LENGTH_SHORT).show()
+        }.setNegativeButton("Close", null).show()
     }
 
     private fun autoConnect() {
@@ -298,7 +261,7 @@ class MainActivity : Activity() {
                     (listOfNotNull(chosen) + serverUris.filter { it != chosen }).distinct()
                 } else fetchCandidates()
                 serverUris = candidates
-                if (candidates.isEmpty()) throw IllegalStateException("فهرست سرورها دریافت نشد")
+                if (candidates.isEmpty()) throw IllegalStateException("Could not retrieve server list")
 
                 val measured = measureCandidates(candidates.take(32))
                 val ordered = AdaptiveConnectionPlanner.rank(
@@ -307,7 +270,7 @@ class MainActivity : Activity() {
                     health = ServerHealthRegistry.ledger.snapshot(),
                     selectedUri = selectedUri
                 ).take(12)
-                if (ordered.isEmpty()) throw IllegalStateException("سروری برای آزمایش وجود ندارد")
+                if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
                 for ((index, uri) in ordered.withIndex()) {
                     runOnUiThread {
@@ -330,9 +293,9 @@ class MainActivity : Activity() {
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
-                if (success == null) failure = "اتصال تأیید نشد. وضعیت موتور: ${RahgozarVpnService.lastStatus}؛ تشخیص شبکه: ${RahgozarVpnService.lastDiagnosisSummary}"
+                if (success == null) failure = "Connection not verified. Engine status: ${RahgozarVpnService.lastStatus}؛ تشخیص network: ${RahgozarVpnService.lastDiagnosisSummary}"
             } catch (e: Exception) {
-                failure = e.message ?: "خطای اتصال"
+                failure = e.message ?: "Connection error"
             } finally {
                 runOnUiThread {
                     val connectedUri = success
@@ -342,12 +305,12 @@ class MainActivity : Activity() {
                         connectedAt = System.currentTimeMillis()
                         state = UiState.ON
                         renderState()
-                        Toast.makeText(this, "اتصال واقعی تأیید شد", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Connection verified", Toast.LENGTH_LONG).show()
                     } else {
                         state = UiState.OFF
                         renderState()
-                        renderInfo(failure ?: "اتصال برقرار نشد")
-                        Toast.makeText(this, failure ?: "اتصال برقرار نشد", Toast.LENGTH_LONG).show()
+                        renderInfo(failure ?: "Connection failed")
+                        Toast.makeText(this, failure ?: "Connection failed", Toast.LENGTH_LONG).show()
                     }
                     setBusy(false)
                     busy.set(false)
@@ -385,8 +348,8 @@ class MainActivity : Activity() {
     private fun startVpn(uri: String) {
         // Clear a previous attempt's error before the asynchronous service start.
         // Otherwise awaitTunnel() can reject the new attempt using stale status.
-        RahgozarVpnService.lastStatus = "در حال راه‌اندازی موتور برای سرور جدید"
-        RahgozarVpnService.lastDiagnosisSummary = "در انتظار بررسی تونل"
+        RahgozarVpnService.lastStatus = "Starting engine for a new server"
+        RahgozarVpnService.lastDiagnosisSummary = "Waiting for tunnel verification"
         val intent = Intent(this, RahgozarVpnService::class.java)
             .setAction(RahgozarVpnService.ACTION_START)
             .putExtra(RahgozarVpnService.EXTRA_SERVER_URI, uri)
@@ -403,7 +366,7 @@ class MainActivity : Activity() {
         while (System.currentTimeMillis() < end) {
             val remainingMs = (end - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_500L).toInt()
             if (isVpnTransportActive() && TunnelHealthProbe.verify(remainingMs)) return true
-            if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) return false
+            if (RahgozarVpnService.lastStatus.startsWith("Connection error")) return false
             Thread.sleep(500)
         }
         return false
@@ -488,13 +451,13 @@ class MainActivity : Activity() {
 
     private fun runSpeedTest() {
         if (!isVpnTransportActive() || state != UiState.ON) {
-            Toast.makeText(this, "برای تست سرعت ابتدا VPN را وصل کن.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "برای Speed Test ابتدا VPN را وصل کن.", Toast.LENGTH_SHORT).show()
             return
         }
         if (!busy.compareAndSet(false, true)) return
         setBusy(true)
         thread(name = "vpn-speed-test") {
-            var result = "تست سرعت ناموفق بود"
+            var result = "Speed Test ناموفق بود"
             try {
                 val url = URL("https://speed.cloudflare.com/__down?bytes=1000000")
                 val c = url.openConnection() as HttpURLConnection
@@ -510,8 +473,8 @@ class MainActivity : Activity() {
                 val seconds = (System.nanoTime() - start) / 1_000_000_000.0
                 c.disconnect()
                 val mbps = if (seconds > 0) bytes * 8.0 / seconds / 1_000_000.0 else 0.0
-                result = "سرعت دانلود تقریبی: %.2f Mbps".format(mbps)
-            } catch (e: Exception) { result = "خطای تست: ${e.message ?: "شبکه"}" }
+                result = "Estimated download speed: %.2f Mbps".format(mbps)
+            } catch (e: Exception) { result = "Speed test error: ${e.message ?: "network"}" }
             runOnUiThread {
                 renderInfo(result)
                 Toast.makeText(this, result, Toast.LENGTH_LONG).show()
@@ -522,32 +485,28 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val items = arrayOf("وضعیت سرویس VPN", "درباره برنامه")
-        AlertDialog.Builder(this).setTitle("تنظیمات").setItems(items) { _, which ->
+        val items = arrayOf("VPN Service Status", "About")
+        AlertDialog.Builder(this).setTitle("Settings").setItems(items) { _, which ->
             if (which == 0) {
-                AlertDialog.Builder(this).setTitle("وضعیت سرویس")
-                    .setMessage("وضعیت موتور: ${RahgozarVpnService.lastStatus}\nتونل VPN: ${if (isVpnTransportActive()) "فعال" else "غیرفعال"}")
-                    .setPositiveButton("باشه", null).show()
+                AlertDialog.Builder(this).setTitle("Service Status")
+                    .setMessage("Engine status: ${RahgozarVpnService.lastStatus}\nVPN tunnel: ${if (isVpnTransportActive()) "Active" else "غیرActive"}")
+                    .setPositiveButton("OK", null).show()
             } else {
-                AlertDialog.Builder(this).setTitle("رهگذر VPN")
+                AlertDialog.Builder(this).setTitle("Rahgozar VPN")
                     .setMessage("رابط کاربری رهگذر؛ موتور اتصال sing-box. سرورهای عمومی ناشناس‌اند و برای حساب‌های حساس توصیه نمی‌شوند.")
-                    .setPositiveButton("باشه", null).show()
+                    .setPositiveButton("OK", null).show()
             }
-        }.setNegativeButton("بستن", null).show()
+        }.setNegativeButton("Close", null).show()
     }
 
     private fun setStatus(next: UiState, message: String? = null) {
         state = next
         renderState()
-        if (message != null) statusText.text = "●  $message"
+        if (message != null && ::webView.isInitialized && uiReady) webView.evaluateJavascript("window.rahgozarSetStatus && window.rahgozarSetStatus(${JSONObject.quote(message)})", null)
     }
 
     private fun setBusy(value: Boolean) {
-        // Keep every action visually and functionally disabled during a background operation.
-        actionButtons.forEach { button ->
-            button.isEnabled = !value
-            button.alpha = if (value) 0.55f else 1f
-        }
+        if (::webView.isInitialized && uiReady) webView.evaluateJavascript("window.rahgozarSetBusy && window.rahgozarSetBusy($value)", null)
     }
 
     @Deprecated("Deprecated in Java")
@@ -555,7 +514,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_VPN && pendingAutoConnect) {
             pendingAutoConnect = false
-            if (resultCode == RESULT_OK) autoConnect() else Toast.makeText(this, "مجوز VPN داده نشد", Toast.LENGTH_SHORT).show()
+            if (resultCode == RESULT_OK) autoConnect() else Toast.makeText(this, "VPN permission was not granted", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -676,7 +635,7 @@ private class OrbView(context: Context) : View(context) {
         p.textAlign = Paint.Align.CENTER
         p.textSize = 11f * resources.displayMetrics.density
         p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        canvas.drawText(if (connected) "برای قطع اتصال لمس کن" else "برای اتصال لمس کن",
+        canvas.drawText(if (connected) "Tap to disconnect" else "Tap to connect",
             cx, height - 5f * resources.displayMetrics.density, p)
     }
 
