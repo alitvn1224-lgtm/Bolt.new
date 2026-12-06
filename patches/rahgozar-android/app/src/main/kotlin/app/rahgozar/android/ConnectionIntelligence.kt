@@ -176,41 +176,12 @@ internal object RetryBackoff {
 }
 
 /**
- * Independent HTTPS canaries reduce false negatives caused by a single blocked
- * test domain. A 200 response is accepted only for Cloudflare's trace endpoint
- * and only when its body contains the expected trace fields.
+ * Stage-aware HTTPS tunnel probe. Each socket is intentionally not protected:
+ * it follows the Android VPN route and therefore tests the tunnel itself.
  */
 internal object TunnelHealthProbe {
-    private data class Canary(val url: String, val expectedCode: Int, val bodyMarker: String? = null)
+    fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis =
+        NetworkPathProbe.diagnose(timeoutMs)
 
-    private val canaries = listOf(
-        Canary("https://www.gstatic.com/generate_204", 204),
-        Canary("https://cp.cloudflare.com/generate_204", 204),
-        Canary("https://www.cloudflare.com/cdn-cgi/trace", 200, "ip=")
-    )
-
-    fun verify(timeoutMs: Int = 2_200): Boolean {
-        for (canary in canaries) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(canary.url).openConnection() as HttpURLConnection
-                connection.connectTimeout = timeoutMs
-                connection.readTimeout = timeoutMs
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-                connection.setRequestProperty("Cache-Control", "no-cache")
-                connection.setRequestProperty("User-Agent", "Rahgozar-Health/1")
-                connection.connect()
-                if (connection.responseCode != canary.expectedCode) continue
-                if (canary.bodyMarker == null) return true
-                val body = connection.inputStream.bufferedReader().use { it.readText().take(4096) }
-                if (body.contains(canary.bodyMarker)) return true
-            } catch (_: Exception) {
-                // Try an independent canary before declaring the tunnel unhealthy.
-            } finally {
-                connection?.disconnect()
-            }
-        }
-        return false
-    }
+    fun verify(timeoutMs: Int = 2_200): Boolean = diagnose(timeoutMs).healthy
 }

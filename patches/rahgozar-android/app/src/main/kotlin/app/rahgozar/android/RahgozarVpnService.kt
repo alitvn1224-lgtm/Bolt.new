@@ -146,7 +146,19 @@ class RahgozarVpnService : VpnService() {
         return false
     }
 
-    private fun probeTunnel(): Boolean = TunnelHealthProbe.verify()
+    private fun probeTunnel(): Boolean {
+        val diagnosis = TunnelHealthProbe.diagnose()
+        lastDiagnosisSummary = when {
+            diagnosis.healthy -> "مسیر HTTPS سالم است"
+            diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION) -> "اختلال در مرحله DNS"
+            diagnosis.failures.contains(NetworkFailureStage.TCP_REACHABILITY) -> "اختلال در برقراری TCP"
+            diagnosis.failures.contains(NetworkFailureStage.TLS_HANDSHAKE) -> "اختلال در مذاکره TLS"
+            diagnosis.failures.contains(NetworkFailureStage.HTTP_RESPONSE) ||
+                diagnosis.failures.contains(NetworkFailureStage.HTTP_BLOCK_PAGE) -> "اختلال در پاسخ HTTP"
+            else -> "نتیجه تشخیص شبکه ناقص است"
+        }
+        return diagnosis.healthy
+    }
 
     private fun updateNotification(message: String) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -199,5 +211,6 @@ class RahgozarVpnService : VpnService() {
         const val EXTRA_SERVER_URI = "server_uri"
         const val EXTRA_FALLBACKS = "fallbacks"
         @Volatile var lastStatus = "بیکار"
+        @Volatile var lastDiagnosisSummary = "هنوز بررسی نشده"
     }
 }
