@@ -43,4 +43,5 @@ android {
 dependencies {
     implementation("com.github.singbox-android:libbox:1.14.7")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
