@@ -106,3 +106,15 @@ internal object NetworkFailureClassifier {
         return NetworkDiagnosis(failures, hints.toList(), measurementCoverage)
     }
 }
+
+
+/** One-shot TLS record-fragment retry for TCP/TLS proxy profiles after a TLS-stage failure. */
+internal object AdaptiveTlsFallbackPolicy {
+    fun shouldAttempt(profile: ProxyProfile, diagnosis: NetworkDiagnosis?, alreadyAttempted: Boolean): Boolean {
+        if (alreadyAttempted || diagnosis == null) return false
+        if (!diagnosis.failures.contains(NetworkFailureStage.TLS_HANDSHAKE)) return false
+        if (!profile.tlsEnabled || profile.type !in setOf("vless", "trojan", "vmess")) return false
+        return profile.transportType.isNullOrBlank() ||
+            profile.transportType.lowercase() in setOf("tcp", "ws", "grpc", "httpupgrade", "http")
+    }
+}

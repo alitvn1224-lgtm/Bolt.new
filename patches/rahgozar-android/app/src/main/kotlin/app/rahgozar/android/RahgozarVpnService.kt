@@ -20,6 +20,8 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
     @Volatile private var activeUri: String? = null
+    @Volatile private var lastDiagnosis: NetworkDiagnosis? = null
+    @Volatile private var recordFragmentAttemptedUri: String? = null
     private var monitor: Thread? = null
     private val networkChanged = AtomicBoolean(false)
     private var connectivityManager: ConnectivityManager? = null
@@ -137,13 +139,41 @@ class RahgozarVpnService : VpnService() {
     }
 
     private fun switchToFallback(): Boolean {
+        val failedUri = activeUri
+        failedUri?.let {
+            ServerHealthRegistry.ledger.recordFailure(it)
+            ServerHealthStore.persist(this)
+        }
+        val profile = failedUri?.let { runCatching { ProxyProfileParser.parse(it) }.getOrNull() }
+        val alreadyAttempted = failedUri != null && recordFragmentAttemptedUri == failedUri
+        if (failedUri != null && profile != null &&
+            AdaptiveTlsFallbackPolicy.shouldAttempt(profile, lastDiagnosis, alreadyAttempted)
+        ) {
+            recordFragmentAttemptedUri = failedUri
+            lastStatus = "TLS handshake ناکام بود؛ یک‌بار روش قطعه‌بندی رکورد TLS آزمایش می‌شود"
+            updateNotification("آزمایش مسیر جایگزین TLS")
+            stopEngineOnly()
+            try {
+                val retry = SingBoxEngine(this)
+                engine = retry
+                activeUri = failedUri
+                retry.startWithTlsRecordFragment(this, failedUri)
+                Thread.sleep(1_500L)
+                if (probeTunnel()) {
+                    ServerHealthRegistry.ledger.recordSuccess(failedUri)
+                    ServerHealthStore.persist(this)
+                    lastStatus = "اتصال با روش جایگزین TLS برقرار شد"
+                    updateNotification("اتصال برقرار است")
+                    return true
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "TLS record-fragment retry failed", e)
+            }
+            stopEngineOnly()
+        }
         while (monitorRunning && fallbacks.isNotEmpty()) {
             val next = fallbacks.first()
             fallbacks = fallbacks.drop(1)
-            activeUri?.let {
-                ServerHealthRegistry.ledger.recordFailure(it)
-                ServerHealthStore.persist(this)
-            }
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
             stopEngineOnly()
@@ -180,6 +210,7 @@ class RahgozarVpnService : VpnService() {
 
     private fun probeTunnel(): Boolean {
         val diagnosis = TunnelHealthProbe.diagnose()
+        lastDiagnosis = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION) -> "اختلال در مرحله DNS"
