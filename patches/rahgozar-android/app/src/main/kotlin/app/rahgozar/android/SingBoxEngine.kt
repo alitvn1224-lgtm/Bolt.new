@@ -146,9 +146,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         }
         return JSONObject().apply {
             put("log", JSONObject().put("level", "info"))
-            put("dns", JSONObject().put("servers", org.json.JSONArray().put(
-                JSONObject().put("tag", "dns-remote").put("address", "1.1.1.1").put("detour", "proxy")
-            )))
+            put("dns", SingBoxDnsConfig.build())
             put("inbounds", org.json.JSONArray().put(JSONObject().apply {
                 put("type", "tun"); put("tag", "tun-in"); put("interface_name", "rahgozar0")
                 put("address", org.json.JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
@@ -157,7 +155,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             put("outbounds", org.json.JSONArray().put(outbound)
                 .put(JSONObject().put("type", "direct").put("tag", "direct"))
                 .put(JSONObject().put("type", "block").put("tag", "block")))
-            put("route", JSONObject().put("final", "proxy").put("auto_detect_interface", true))
+            put("route", JSONObject()
+                .put("final", "proxy")
+                .put("auto_detect_interface", true)
+                .put("default_domain_resolver", "dns-bootstrap"))
         }.toString()
     }
     override fun usePlatformAutoDetectInterfaceControl() = true
