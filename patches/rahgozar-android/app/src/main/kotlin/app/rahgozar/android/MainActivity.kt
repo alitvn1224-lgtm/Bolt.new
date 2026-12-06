@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var orb: OrbView
     private lateinit var scanButton: TextView
     private lateinit var autoButton: TextView
+    private val actionButtons = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private val sources = listOf(
         "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
@@ -175,7 +176,7 @@ class MainActivity : Activity() {
             setOnClickListener { if (!busy.get()) action() }
             isClickable = true
             isFocusable = true
-        }
+        }.also { actionButtons.add(it) }
 
     private fun roundedBackground(fill: Int, stroke: Int, radius: Int, strokeWidth: Int): android.graphics.drawable.Drawable {
         return android.graphics.drawable.GradientDrawable().apply {
@@ -537,10 +538,11 @@ class MainActivity : Activity() {
     }
 
     private fun setBusy(value: Boolean) {
-        scanButton.isEnabled = !value
-        autoButton.isEnabled = !value
-        scanButton.alpha = if (value) 0.55f else 1f
-        autoButton.alpha = if (value) 0.55f else 1f
+        // Keep every action visually and functionally disabled during a background operation.
+        actionButtons.forEach { button ->
+            button.isEnabled = !value
+            button.alpha = if (value) 0.55f else 1f
+        }
     }
 
     @Deprecated("Deprecated in Java")
