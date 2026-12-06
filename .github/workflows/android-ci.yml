@@ -69,12 +69,15 @@ jobs:
       - name: Verify universal APK
         working-directory: rahgozar-android
         run: |
-          APK="app/build/outputs/apk/debug/app-universal-debug.apk"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
           unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
-          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/'
+          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "Unexpected non-ARM64 native library in the single-ABI APK"
+            exit 1
+          fi
           sha256sum "$APK"
 
       - name: Summarize JVM unit-test results
@@ -111,7 +114,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: rahgozar-universal-debug-apk
-          path: rahgozar-android/app/build/outputs/apk/debug/app-universal-debug.apk
+          name: rahgozar-arm64-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
