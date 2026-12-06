@@ -139,8 +139,8 @@ internal object NetworkPathProbe {
                     ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
                 securedSocket.soTimeout = httpBudget
                 val writer = OutputStreamWriter(securedSocket.outputStream, Charsets.US_ASCII)
-                writer.write("GET \${canary.path} HTTP/1.1\r\n")
-                writer.write("Host: \${canary.host}\r\n")
+                writer.write("GET ${canary.path} HTTP/1.1\r\n")
+                writer.write("Host: ${canary.host}\r\n")
                 writer.write("Connection: close\r\n")
                 writer.write("User-Agent: Rahgozar-Diagnostic/1\r\n")
                 writer.write("Accept: */*\r\n\r\n")
