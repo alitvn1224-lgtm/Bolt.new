@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, ui/android-studio-ready, fix/parallel-server-scan, feat/adaptive-censorship-resilience]
+    branches: [main, ui/android-studio-ready, fix/parallel-server-scan, feat/adaptive-censorship-resilience, integration/rahgozar-complete]
   workflow_dispatch:
 
 permissions:
