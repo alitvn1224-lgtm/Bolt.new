@@ -94,6 +94,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(20), dp(8), dp(20), dp(12))
         }
         frame.addView(content, FrameLayout.LayoutParams(-1, -1))
@@ -109,6 +110,7 @@ class MainActivity : Activity() {
         content.addView(statusText, LinearLayout.LayoutParams(-1, dp(42)))
 
         orb = OrbView(this)
+        orb.contentDescription = "اتصال یا قطع اتصال VPN"
         content.addView(orb, LinearLayout.LayoutParams(-1, 0, 1f))
         orb.isClickable = true
         orb.isFocusable = true
@@ -559,12 +561,31 @@ private class GradientBackground(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val w = width.toFloat()
         val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // Approved Rahgozar backdrop: black upper area, deep green/teal lower gradient.
         paint.shader = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(Color.rgb(2, 5, 7), Color.rgb(2, 8, 8), Color.rgb(0, 48, 34), Color.rgb(0, 105, 67)),
+            intArrayOf(Color.rgb(2, 5, 7), Color.rgb(2, 8, 8), Color.rgb(0, 43, 36), Color.rgb(0, 83, 66)),
             floatArrayOf(0f, .52f, .84f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), h, paint)
+        canvas.drawRect(0f, 0f, w, h, paint)
         paint.shader = null
+
+        // Soft green glow near the bottom; intentionally no corner light spots.
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(w * .52f, h * 1.02f, w * .72f,
+            intArrayOf(Color.argb(42, 0, 255, 155), Color.argb(20, 0, 220, 145), Color.TRANSPARENT),
+            floatArrayOf(0f, .48f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+
+        // A single, very faint oversized ring on the right side of the background.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = resources.displayMetrics.density
+        paint.color = Color.argb(17, 95, 235, 205)
+        canvas.drawCircle(w * 1.01f, h * .53f, min(w, h) * .39f, paint)
+        paint.style = Paint.Style.FILL
     }
 }
 
