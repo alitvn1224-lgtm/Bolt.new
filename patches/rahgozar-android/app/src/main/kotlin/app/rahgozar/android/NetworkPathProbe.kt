@@ -25,7 +25,7 @@ internal object NetworkPathProbe {
     private val canaries = listOf(
         Canary("www.gstatic.com", "/generate_204"),
         Canary("cp.cloudflare.com", "/generate_204"),
-        Canary("www.cloudflare.com", "/cdn-cgi/trace")
+        Canary("example.com", "/")
     )
 
     fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis {
