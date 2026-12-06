@@ -66,6 +66,17 @@ jobs:
         working-directory: rahgozar-android
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
+      - name: Verify universal APK
+        working-directory: rahgozar-android
+        run: |
+          APK="app/build/outputs/apk/debug/app-universal-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
+          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
+          unzip -Z1 "$APK" | grep -q '^lib/armeabi-v7a/'
+          sha256sum "$APK"
+
       - name: Summarize JVM unit-test results
         if: success()
         working-directory: rahgozar-android
@@ -100,7 +111,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: rahgozar-debug-apk
-          path: rahgozar-android/app/build/outputs/apk/debug/*.apk
+          name: rahgozar-universal-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
           retention-days: 14
