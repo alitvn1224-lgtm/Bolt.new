@@ -25,15 +25,19 @@ internal object NetworkPathProbe {
     )
 
     fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis {
-        val traces = canaries.map { probe(it, timeoutMs.coerceIn(500, 5_000)) }
-        val successful = traces.firstOrNull { trace ->
-            trace.dnsResolved == true &&
+        val traces = ArrayList<NetworkProbeTrace>(canaries.size)
+        for (canary in canaries) {
+            val trace = probe(canary, timeoutMs.coerceIn(500, 5_000))
+            traces += trace
+            if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
                 trace.tlsHandshakeCompleted == true &&
                 trace.httpStatusCode in 200..299 &&
                 !trace.httpBlockPageDetected
+            ) {
+                return NetworkFailureClassifier.classify(trace)
+            }
         }
-        if (successful != null) return NetworkFailureClassifier.classify(successful)
 
         fun aggregate(selector: (NetworkProbeTrace) -> Boolean?): Boolean? {
             val values = traces.mapNotNull(selector)
@@ -67,7 +71,7 @@ internal object NetworkPathProbe {
         var rawSocket: Socket? = null
         var tlsSocket: SSLSocket? = null
         try {
-            for (address in addresses) {
+            for (address in addresses.take(2)) {
                 val candidate = Socket()
                 try {
                     candidate.connect(InetSocketAddress(address, 443), timeoutMs)
