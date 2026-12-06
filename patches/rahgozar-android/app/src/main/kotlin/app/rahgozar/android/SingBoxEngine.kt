@@ -15,7 +15,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     private var tun: ParcelFileDescriptor? = null
 
     override fun start(service: VpnService, serverUri: String) {
-        require(serverUri.startsWith("vless://")) { "فعلاً فقط لینک VLESS پشتیبانی می‌شود" }
+        require(ProxyProfileParser.isSupportedScheme(serverUri)) { "پروتکل این لینک پشتیبانی نمی‌شود" }
         check(VpnService.prepare(service) == null) { "مجوز VPN صادر نشده است" }
         stop()
         val config = buildConfig(serverUri)
