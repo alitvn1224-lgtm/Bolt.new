@@ -311,6 +311,7 @@ class MainActivity : Activity() {
                     }
                     startVpn(uri)
                     if (awaitTunnel(7_500)) {
+                        ServerHealthRegistry.ledger.recordSuccess(uri)
                         success = uri
                         successLatency = measured.firstOrNull { it.first == uri }?.second
                         val fallbacks = ordered.drop(index + 1)
@@ -320,6 +321,7 @@ class MainActivity : Activity() {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
                         break
                     }
+                    ServerHealthRegistry.ledger.recordFailure(uri)
                     stopVpn()
                 }
                 if (success == null) failure = "اتصال تأیید نشد؛ سرورهای آزمایش‌شده پاسخ معتبر ندادند."

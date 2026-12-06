@@ -9,7 +9,7 @@ class ProxyProfileParserTest {
     @Test
     fun parsesVlessRealityWithIpv6AndTransport() {
         val uri = "vless://11111111-1111-1111-1111-111111111111@[2001:db8::1]:443?security=reality&pbk=publicKey&sid=abcd&fp=chrome&type=ws&path=%2Fedge&host=cdn.example"
-        val profile = ProxyProfileParser.parse(uri)
+        val profile = ProxyProfileParser.parse(uri + "#Server name with spaces")
         assertEquals("vless", profile.type)
         assertEquals("2001:db8::1", profile.server)
         assertEquals(443, profile.port)

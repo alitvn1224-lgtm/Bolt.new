@@ -57,7 +57,7 @@ internal object ProxyProfileParser {
     }
 
     private fun parseUriProfile(raw: String, scheme: String): ProxyProfile {
-        val uri = URI(raw)
+        val uri = URI(raw.substringBefore('#'))
         val host = uri.host?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("آدرس سرور در لینک معتبر نیست")
         val port = uri.port
