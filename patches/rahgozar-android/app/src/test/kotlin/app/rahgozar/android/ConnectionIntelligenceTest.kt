@@ -81,6 +81,53 @@ class ConnectionIntelligenceTest {
     }
 
     @Test
+    fun classifierDistinguishesDnsFailureFromLaterStages() {
+        val diagnosis = NetworkFailureClassifier.classify(
+            NetworkProbeTrace(dnsResolved = false, tcpConnected = null, tlsHandshakeCompleted = null)
+        )
+        assertTrue(diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION))
+        assertTrue(diagnosis.recoveryHints.contains(RecoveryHint.RETRY_DNS_WITH_ALTERNATE_RESOLVER))
+        assertFalse(diagnosis.failures.contains(NetworkFailureStage.TCP_REACHABILITY))
+    }
+
+    @Test
+    fun classifierRecognizesTlsFailureAfterTcpSuccess() {
+        val diagnosis = NetworkFailureClassifier.classify(
+            NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
+        )
+        assertEquals(setOf(NetworkFailureStage.TLS_HANDSHAKE), diagnosis.failures)
+        assertTrue(diagnosis.recoveryHints.contains(RecoveryHint.TRY_DIFFERENT_TLS_COMPATIBLE_PROFILE))
+    }
+
+    @Test
+    fun classifierDoesNotTreatUnmeasuredUdpAsBlocked() {
+        val diagnosis = NetworkFailureClassifier.classify(
+            NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = true, httpStatusCode = 204)
+        )
+        assertTrue(diagnosis.healthy)
+        assertFalse(diagnosis.failures.contains(NetworkFailureStage.UDP_TRANSPORT))
+        assertTrue(diagnosis.recoveryHints.contains(RecoveryHint.KEEP_UDP_PROFILE_AS_UNVERIFIED))
+    }
+
+    @Test
+    fun classifierSeparatesHttpBlockPageAndUdpFailure() {
+        val diagnosis = NetworkFailureClassifier.classify(
+            NetworkProbeTrace(
+                dnsResolved = true,
+                tcpConnected = true,
+                tlsHandshakeCompleted = true,
+                httpStatusCode = 403,
+                httpBlockPageDetected = true,
+                udpHandshakeCompleted = false
+            )
+        )
+        assertTrue(diagnosis.failures.contains(NetworkFailureStage.HTTP_RESPONSE))
+        assertTrue(diagnosis.failures.contains(NetworkFailureStage.HTTP_BLOCK_PAGE))
+        assertTrue(diagnosis.failures.contains(NetworkFailureStage.UDP_TRANSPORT))
+        assertTrue(diagnosis.recoveryHints.contains(RecoveryHint.PREFER_TCP_BASED_PROFILE))
+    }
+
+    @Test
     fun retryBackoffIsBoundedAndSupportsDeterministicJitter() {
         assertEquals(500L, RetryBackoff.delayMs(0, jitterRatio = 0.0))
         assertEquals(2_000L, RetryBackoff.delayMs(2, jitterRatio = 0.0))

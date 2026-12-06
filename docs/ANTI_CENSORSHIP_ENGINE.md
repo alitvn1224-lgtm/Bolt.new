@@ -31,3 +31,8 @@ A successful TCP handshake is not proof of a working proxy. A VPN transport appe
 ## Validation
 
 CI must run JVM unit tests and assemble debug APKs for the supported Android ABIs. Real-device tests are required for Android VPN permission, TUN establishment, DNS routing, battery behavior, and network handover.
+
+
+## Stage-aware network diagnosis
+
+The engine now has a pure, testable classifier for DNS, TCP, TLS, HTTP/block-page, and explicitly measured UDP handshake outcomes. Unmeasured stages remain unknown; a UDP datagram without a response is not enough to declare UDP blocked. The classifier returns explainable recovery hints rather than a single opaque "internet down" result. Live, in-country measurements and integration with active handshake probes remain a separate validation task.
