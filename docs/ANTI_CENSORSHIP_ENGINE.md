@@ -46,3 +46,16 @@ The engine now has a pure, testable classifier for DNS, TCP, TLS, HTTP/block-pag
 - **2026 review of censorship measurement and circumvention** emphasizes that real-world effectiveness is rarely evaluated despite a large body of proposed methods. This is why CI success is not described as proof of Iranian-network circumvention. Reference: https://www.sciencedirect.com/science/article/pii/S1574013726001103
 
 The current classifier is an explainable policy model, not yet a live packet-level detector. It keeps unmeasured stages unknown and reports measurement coverage separately from diagnosis. Next, active diagnostics must measure each stage through the VPN tunnel, use low-rate independent canaries, and associate observations with the current network context without collecting user browsing history.
+
+
+## Adaptive TLS retry and QUIC research
+
+A single retry path now uses sing-box `tls.record_fragment` only when all of the following hold: the active profile is VLESS/Trojan/VMess over a TCP-based transport, the stage-aware canary diagnosis reports a TLS handshake failure, and this endpoint has not already received the retry during the service lifetime. Certificate verification remains enabled. Hysteria2/TUIC (QUIC/UDP) are explicitly excluded. This is a bounded compatibility experiment, not a claim that TLS record splitting defeats modern DPI. sing-box documents record fragmentation as a client TLS option and recommends it only for selected cases because of performance trade-offs: https://sing-box.sagernet.org/configuration/shared/tls/
+
+The USENIX Security 2025 QUIC study reports SNI-based QUIC inspection and describes SNI-slicing integrations across the QUIC ecosystem, including sing-box releases. It also shows why UDP/QUIC should not be assumed to be a universally safe fallback: https://www.usenix.org/conference/usenixsecurity25/presentation/zohaib
+
+The USENIX Security 2024 Snowflake study demonstrates a different resilience property: a large, dynamic pool of short-lived WebRTC relays with secure rendezvous and transparent client switching. Rahgozar does not currently operate a rendezvous service or relay fleet, so it must not pretend that static public subscription feeds provide Snowflake-like churn. Future integration should use an established, audited ecosystem rather than inventing an unauthenticated relay directory: https://www.usenix.org/conference/usenixsecurity24/presentation/bocovich
+
+## Active diagnostic limits
+
+The live probe checks DNS resolution, TCP connect, TLS handshake (including hostname verification), and a small HTTP response against fixed public canaries through the active VPN route. It tries a second resolved address and stops on the first healthy canary to limit battery and traffic. It does not actively test UDP handshakes or independently confirm DNS poisoning; those remain unknown until a valid protocol-level measurement exists. A canary failure is not proof of nationwide blocking.
