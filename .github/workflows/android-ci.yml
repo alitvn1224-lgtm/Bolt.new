@@ -66,19 +66,23 @@ jobs:
         working-directory: rahgozar-android
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
-      - name: Verify universal APK
+      - name: Verify ARM64 and ARMv7 APKs
         working-directory: rahgozar-android
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
-          unzip -Z1 "$APK" | grep -q '^lib/arm64-v8a/'
-          if unzip -Z1 "$APK" | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
-            echo "Unexpected non-ARM64 native library in the single-ABI APK"
-            exit 1
-          fi
-          sha256sum "$APK"
+          set -euo pipefail
+          for ABI in arm64-v8a armeabi-v7a; do
+            APK="app/build/outputs/apk/debug/app-${ABI}-debug.apk"
+            test -s "$APK"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
+            unzip -Z1 "$APK" | grep -q "^lib/${ABI}/"
+            OTHER_ABI="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | grep -v "^$ABI$" || true)"
+            if [ -n "$OTHER_ABI" ]; then
+              echo "Unexpected ABI $OTHER_ABI in $APK"
+              exit 1
+            fi
+            sha256sum "$APK"
+          done
 
       - name: Summarize JVM unit-test results
         if: success()
@@ -110,11 +114,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload debug APK
+      - name: Upload ARM64 debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-arm64-debug-apk
-          path: rahgozar-android/app/build/outputs/apk/debug/app-debug.apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARMv7 debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-armv7-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
           if-no-files-found: error
           retention-days: 14
