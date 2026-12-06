@@ -12,6 +12,11 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class RahgozarVpnService : VpnService() {
+    override fun onCreate() {
+        super.onCreate()
+        ServerHealthStore.initialize(this)
+    }
+
     @Volatile private var engine: SingBoxEngine? = null
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
@@ -103,7 +108,10 @@ class RahgozarVpnService : VpnService() {
         while (monitorRunning && fallbacks.isNotEmpty()) {
             val next = fallbacks.first()
             fallbacks = fallbacks.drop(1)
-            activeUri?.let { ServerHealthRegistry.ledger.recordFailure(it) }
+            activeUri?.let {
+                ServerHealthRegistry.ledger.recordFailure(it)
+                ServerHealthStore.persist(this)
+            }
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
             stopEngineOnly()
@@ -121,13 +129,16 @@ class RahgozarVpnService : VpnService() {
                 ))
                 if (probeTunnel()) {
                     ServerHealthRegistry.ledger.recordSuccess(next)
+                    ServerHealthStore.persist(this)
                     lastStatus = "به سرور جایگزین متصل شد"
                     updateNotification("اتصال برقرار است")
                     return true
                 }
                 ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthStore.persist(this)
             } catch (e: Exception) {
                 ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthStore.persist(this)
                 Log.w(TAG, "Fallback failed", e)
             }
             stopEngineOnly()

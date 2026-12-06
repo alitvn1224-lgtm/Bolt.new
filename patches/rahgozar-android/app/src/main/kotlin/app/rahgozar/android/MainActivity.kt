@@ -53,6 +53,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(0, 35, 25)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         window.decorView.systemUiVisibility = 0
+        ServerHealthStore.initialize(this)
         setContentView(buildScreen())
         renderState()
         handler.post(statusTicker)
@@ -312,6 +313,7 @@ class MainActivity : Activity() {
                     startVpn(uri)
                     if (awaitTunnel(7_500)) {
                         ServerHealthRegistry.ledger.recordSuccess(uri)
+                        ServerHealthStore.persist(this@MainActivity)
                         success = uri
                         successLatency = measured.firstOrNull { it.first == uri }?.second
                         val fallbacks = ordered.drop(index + 1)
@@ -322,6 +324,7 @@ class MainActivity : Activity() {
                         break
                     }
                     ServerHealthRegistry.ledger.recordFailure(uri)
+                    ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
                 if (success == null) failure = "اتصال تأیید نشد؛ سرورهای آزمایش‌شده پاسخ معتبر ندادند."

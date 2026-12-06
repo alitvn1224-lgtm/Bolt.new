@@ -65,6 +65,22 @@ class ConnectionIntelligenceTest {
     }
 
     @Test
+    fun ledgerRestoreKeepsNewestEntriesWithinCapacity() {
+        val ledger = ServerHealthLedger(capacity = 2)
+        ledger.restore(
+            mapOf(
+                "old.example:443" to ServerHealth(lastSuccessAtMs = 1L),
+                "middle.example:443" to ServerHealth(lastSuccessAtMs = 2L),
+                "new.example:443" to ServerHealth(lastSuccessAtMs = 3L)
+            )
+        )
+        val snapshot = ledger.snapshot()
+        assertEquals(2, snapshot.size)
+        assertFalse(snapshot.containsKey("old.example:443"))
+        assertTrue(snapshot.containsKey("new.example:443"))
+    }
+
+    @Test
     fun retryBackoffIsBoundedAndSupportsDeterministicJitter() {
         assertEquals(500L, RetryBackoff.delayMs(0, jitterRatio = 0.0))
         assertEquals(2_000L, RetryBackoff.delayMs(2, jitterRatio = 0.0))

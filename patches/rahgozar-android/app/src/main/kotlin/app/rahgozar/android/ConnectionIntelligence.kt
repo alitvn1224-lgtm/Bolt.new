@@ -56,6 +56,15 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
     fun snapshot(): Map<String, ServerHealth> = entries.toMap()
 
     @Synchronized
+    fun restore(snapshot: Map<String, ServerHealth>) {
+        entries.clear()
+        snapshot.entries
+            .sortedBy { maxOf(it.value.lastSuccessAtMs, it.value.lastFailureAtMs) }
+            .takeLast(capacity)
+            .forEach { (key, value) -> entries[key] = value }
+    }
+
+    @Synchronized
     fun clear() = entries.clear()
 
     private fun trim() {

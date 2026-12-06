@@ -10,7 +10,7 @@ Rahgozar is an Android VPN client built around sing-box/libbox. The app must not
 - VLESS candidate parsing and IPv4/hostname/IPv6 endpoint extraction.
 - Parallel TCP reachability sampling. TCP reachability is treated as a weak hint, never as proof that a proxy handshake will work.
 - Weighted candidate ranking using latency, recent verified success, failure history, selected-server preference, and endpoint diversity.
-- Per-endpoint circuit breaker with bounded cooldown after repeated failures.
+- Per-endpoint circuit breaker with bounded cooldown after repeated failures.\n- Locally persisted endpoint health history (host and port only; no proxy credentials), bounded to 256 recent endpoints and a 30-day retention window.
 - Bounded exponential retry schedule with jitter.
 - Independent HTTPS tunnel canaries (Google connectivity check and Cloudflare) to reduce false negatives from one blocked test domain.
 - sing-box owns the TUN lifecycle; the Android service owns foreground notification and fallback orchestration.
