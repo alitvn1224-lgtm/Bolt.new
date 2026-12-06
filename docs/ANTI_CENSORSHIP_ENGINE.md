@@ -59,3 +59,10 @@ The USENIX Security 2024 Snowflake study demonstrates a different resilience pro
 ## Active diagnostic limits
 
 The live probe checks DNS resolution, TCP connect, TLS handshake (including hostname verification), and a small HTTP response against fixed public canaries through the active VPN route. It tries a second resolved address and stops on the first healthy canary to limit battery and traffic. It does not actively test UDP handshakes or independently confirm DNS poisoning; those remain unknown until a valid protocol-level measurement exists. A canary failure is not proof of nationwide blocking.
+
+
+## sing-box 1.14 DNS compatibility and bootstrap
+
+The runtime is pinned to libbox 1.14.7, so DNS uses the post-1.12 typed server schema (the legacy `address` format was removed in 1.14). Ordinary DNS requests use authenticated HTTPS DNS to Cloudflare through the active proxy outbound. A separate `local` resolver is used only for bootstrap resolution of a domain-based proxy endpoint; this avoids the circular dependency that would occur if the proxy needed its own proxied DNS to resolve its server name. The encrypted DNS server is configured by IP with TLS SNI verification enabled. A JVM regression test asserts the typed schema, TLS identity, proxy detour, and absence of the removed legacy field.
+
+The CI workflow now produces and verifies one universal debug APK containing both supported Android phone ABIs (arm64-v8a and armeabi-v7a). It checks APK signature integrity and package identity before publishing the artifact. This is a debug-signed installable build, not a Play Store production release.
