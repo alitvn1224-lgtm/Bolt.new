@@ -48,9 +48,9 @@ The engine now has a pure, testable classifier for DNS, TCP, TLS, HTTP/block-pag
 The current classifier is an explainable policy model, not yet a live packet-level detector. It keeps unmeasured stages unknown and reports measurement coverage separately from diagnosis. Next, active diagnostics must measure each stage through the VPN tunnel, use low-rate independent canaries, and associate observations with the current network context without collecting user browsing history.
 
 
-## Adaptive TLS retry and QUIC research
+## TLS fragmentation safety boundary
 
-A single retry path now uses sing-box `tls.record_fragment` only when all of the following hold: the active profile is VLESS/Trojan/VMess over a TCP-based transport, the stage-aware canary diagnosis reports a TLS handshake failure, and this endpoint has not already received the retry during the service lifetime. Certificate verification remains enabled. Hysteria2/TUIC (QUIC/UDP) are explicitly excluded. This is a bounded compatibility experiment, not a claim that TLS record splitting defeats modern DPI. sing-box documents record fragmentation as a client TLS option and recommends it only for selected cases because of performance trade-offs: https://sing-box.sagernet.org/configuration/shared/tls/
+sing-box exposes TLS record fragmentation, and academic work has studied packet segmentation and SNI-based censorship. It is not automatically enabled from the current HTTPS canary result: a failed TLS handshake after the tunnel is established may belong to the destination connection, not the proxy's own handshake. Applying fragmentation to the wrong layer would waste retries and could reduce performance. Any future experiment must first identify the exact failed TLS leg and be restricted to a known affected destination. Official configuration reference: https://sing-box.sagernet.org/configuration/shared/tls/
 
 The USENIX Security 2025 QUIC study reports SNI-based QUIC inspection and describes SNI-slicing integrations across the QUIC ecosystem, including sing-box releases. It also shows why UDP/QUIC should not be assumed to be a universally safe fallback: https://www.usenix.org/conference/usenixsecurity25/presentation/zohaib
 

@@ -128,40 +128,6 @@ class ConnectionIntelligenceTest {
     }
 
     @Test
-    fun tlsRecordFragmentFallbackIsOneShotAndOnlyForTcpTlsProfiles() {
-        val profile = ProxyProfile(
-            type = "vless",
-            server = "edge.example",
-            port = 443,
-            tlsEnabled = true,
-            transportType = "ws"
-        )
-        val tlsFailure = NetworkFailureClassifier.classify(
-            NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
-        )
-        assertTrue(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, tlsFailure, alreadyAttempted = false))
-        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, tlsFailure, alreadyAttempted = true))
-        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile.copy(tlsEnabled = false), tlsFailure, false))
-        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile.copy(realityPublicKey = "reality-key"), tlsFailure, false))
-        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, null, false))
-    }
-
-    @Test
-    fun tlsRecordFragmentFallbackDoesNotApplyToQuicProfiles() {
-        val profile = ProxyProfile(
-            type = "hysteria2",
-            server = "edge.example",
-            port = 443,
-            password = "secret",
-            tlsEnabled = true
-        )
-        val tlsFailure = NetworkFailureClassifier.classify(
-            NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
-        )
-        assertFalse(AdaptiveTlsFallbackPolicy.shouldAttempt(profile, tlsFailure, false))
-    }
-
-    @Test
     fun retryBackoffIsBoundedAndSupportsDeterministicJitter() {
         assertEquals(500L, RetryBackoff.delayMs(0, jitterRatio = 0.0))
         assertEquals(2_000L, RetryBackoff.delayMs(2, jitterRatio = 0.0))

@@ -14,17 +14,11 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     private var activeConfig: String? = null
     private var tun: ParcelFileDescriptor? = null
 
-    override fun start(service: VpnService, serverUri: String) =
-        startInternal(service, serverUri, enableTlsRecordFragment = false)
-
-    fun startWithTlsRecordFragment(service: VpnService, serverUri: String) =
-        startInternal(service, serverUri, enableTlsRecordFragment = true)
-
-    private fun startInternal(service: VpnService, serverUri: String, enableTlsRecordFragment: Boolean) {
+    override fun start(service: VpnService, serverUri: String) {
         require(ProxyProfileParser.isSupportedScheme(serverUri)) { "پروتکل این لینک پشتیبانی نمی‌شود" }
         check(VpnService.prepare(service) == null) { "مجوز VPN صادر نشده است" }
         stop()
-        val config = buildConfig(serverUri, enableTlsRecordFragment)
+        val config = buildConfig(serverUri)
         val work = File(service.filesDir, "singbox").apply { mkdirs() }
         val setup = SetupOptions().apply {
             basePath = service.filesDir.absolutePath
@@ -66,7 +60,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         activeConfig = null
     }
 
-    private fun buildConfig(uri: String, enableTlsRecordFragment: Boolean = false): String {
+    private fun buildConfig(uri: String): String {
         val profile = ProxyProfileParser.parse(uri)
         val outbound = JSONObject().apply {
             put("type", profile.type)
@@ -109,7 +103,6 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             if (profile.tlsEnabled) put("tls", JSONObject().apply {
                 put("enabled", true)
                 put("server_name", profile.serverName ?: profile.server)
-                if (enableTlsRecordFragment) put("record_fragment", true)
                 if (profile.allowInsecure) put("insecure", true)
                 val alpn = profile.alpn.ifEmpty {
                     if (profile.type == "hysteria2" || profile.type == "tuic") listOf("h3") else emptyList()
