@@ -180,8 +180,8 @@ internal object RetryBackoff {
  * it follows the Android VPN route and therefore tests the tunnel itself.
  */
 internal object TunnelHealthProbe {
-    fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis =
+    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis =
         NetworkPathProbe.diagnose(timeoutMs)
 
-    fun verify(timeoutMs: Int = 2_200): Boolean = diagnose(timeoutMs).healthy
+    fun verify(timeoutMs: Int = 6_000): Boolean = diagnose(timeoutMs).healthy
 }
