@@ -16,12 +16,12 @@ import javax.net.ssl.SSLSocketFactory
  * they do not scan arbitrary hosts or send packet-manipulation payloads.
  */
 internal object NetworkPathProbe {
-    private data class Canary(val host: String, val path: String)
+    private data class Canary(val host: String, val path: String, val expectedCode: Int)
 
     private val canaries = listOf(
-        Canary("www.gstatic.com", "/generate_204"),
-        Canary("cp.cloudflare.com", "/generate_204"),
-        Canary("www.cloudflare.com", "/cdn-cgi/trace")
+        Canary("www.gstatic.com", "/generate_204", 204),
+        Canary("cp.cloudflare.com", "/generate_204", 204),
+        Canary("www.cloudflare.com", "/cdn-cgi/trace", 200)
     )
 
     fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis {
@@ -30,7 +30,7 @@ internal object NetworkPathProbe {
             trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
                 trace.tlsHandshakeCompleted == true &&
-                trace.httpStatusCode in 200..399 &&
+                trace.httpStatusCode in 200..299 &&
                 !trace.httpBlockPageDetected
         }
         if (successful != null) return NetworkFailureClassifier.classify(successful)
@@ -48,7 +48,7 @@ internal object NetworkPathProbe {
             dnsResolved = aggregate { it.dnsResolved },
             tcpConnected = aggregate { it.tcpConnected },
             tlsHandshakeCompleted = aggregate { it.tlsHandshakeCompleted },
-            httpStatusCode = traces.mapNotNull { it.httpStatusCode }.firstOrNull { it in 200..399 }
+            httpStatusCode = traces.mapNotNull { it.httpStatusCode }.firstOrNull { it in 200..299 }
                 ?: traces.mapNotNull { it.httpStatusCode }.lastOrNull(),
             httpBlockPageDetected = traces.any { it.httpBlockPageDetected },
             udpHandshakeCompleted = null
@@ -67,10 +67,17 @@ internal object NetworkPathProbe {
         var rawSocket: Socket? = null
         var tlsSocket: SSLSocket? = null
         try {
-            rawSocket = Socket()
-            try {
-                rawSocket.connect(InetSocketAddress(addresses.first(), 443), timeoutMs)
-            } catch (_: Exception) {
+            for (address in addresses) {
+                val candidate = Socket()
+                try {
+                    candidate.connect(InetSocketAddress(address, 443), timeoutMs)
+                    rawSocket = candidate
+                    break
+                } catch (_: Exception) {
+                    runCatching { candidate.close() }
+                }
+            }
+            if (rawSocket == null) {
                 return NetworkProbeTrace(dnsResolved = true, tcpConnected = false)
             }
 
