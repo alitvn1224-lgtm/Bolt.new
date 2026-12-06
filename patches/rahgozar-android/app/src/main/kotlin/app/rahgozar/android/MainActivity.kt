@@ -393,7 +393,8 @@ class MainActivity : Activity() {
     private fun awaitTunnel(timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
-            if (isVpnTransportActive() && probeTunnel()) return true
+            val remainingMs = (end - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_500L).toInt()
+            if (isVpnTransportActive() && TunnelHealthProbe.verify(remainingMs)) return true
             if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) return false
             Thread.sleep(500)
         }
