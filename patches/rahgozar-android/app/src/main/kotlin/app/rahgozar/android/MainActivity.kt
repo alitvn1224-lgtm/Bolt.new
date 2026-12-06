@@ -223,7 +223,7 @@ class MainActivity : Activity() {
             var failure: String? = null
             try {
                 found = fetchCandidates()
-                measured = measureCandidates(found.take(20))
+                measured = measureCandidates(found.take(32))
             } catch (e: Exception) {
                 failure = e.message ?: "خطا در اسکن سرورها"
             }
@@ -314,7 +314,7 @@ class MainActivity : Activity() {
                         setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${ordered.size}…")
                     }
                     startVpn(uri)
-                    if (awaitTunnel(7_500)) {
+                    if (awaitTunnel(12_000)) {
                         ServerHealthRegistry.ledger.recordSuccess(uri)
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
@@ -330,7 +330,7 @@ class MainActivity : Activity() {
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
-                if (success == null) failure = "اتصال تأیید نشد؛ سرورهای آزمایش‌شده پاسخ معتبر ندادند."
+                if (success == null) failure = "اتصال تأیید نشد. وضعیت موتور: ${RahgozarVpnService.lastStatus}؛ تشخیص شبکه: ${RahgozarVpnService.lastDiagnosisSummary}"
             } catch (e: Exception) {
                 failure = e.message ?: "خطای اتصال"
             } finally {
@@ -346,6 +346,7 @@ class MainActivity : Activity() {
                     } else {
                         state = UiState.OFF
                         renderState()
+                        renderInfo(failure ?: "اتصال برقرار نشد")
                         Toast.makeText(this, failure ?: "اتصال برقرار نشد", Toast.LENGTH_LONG).show()
                     }
                     setBusy(false)
@@ -382,6 +383,10 @@ class MainActivity : Activity() {
     }
 
     private fun startVpn(uri: String) {
+        // Clear a previous attempt's error before the asynchronous service start.
+        // Otherwise awaitTunnel() can reject the new attempt using stale status.
+        RahgozarVpnService.lastStatus = "در حال راه‌اندازی موتور برای سرور جدید"
+        RahgozarVpnService.lastDiagnosisSummary = "در انتظار بررسی تونل"
         val intent = Intent(this, RahgozarVpnService::class.java)
             .setAction(RahgozarVpnService.ACTION_START)
             .putExtra(RahgozarVpnService.EXTRA_SERVER_URI, uri)
@@ -436,7 +441,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val results = executor.invokeAll(tasks, 7, TimeUnit.SECONDS)
+            val results = executor.invokeAll(tasks, 5, TimeUnit.SECONDS)
             val found = LinkedHashSet<String>()
             results.forEach { future ->
                 if (!future.isCancelled) runCatching { found.addAll(future.get()) }
@@ -449,7 +454,7 @@ class MainActivity : Activity() {
 
     private fun measureCandidates(candidates: List<String>): List<Pair<String, Long>> {
         if (candidates.isEmpty()) return emptyList()
-        val executor = Executors.newFixedThreadPool(min(10, candidates.size))
+        val executor = Executors.newFixedThreadPool(min(16, candidates.size))
         try {
             val tasks = candidates.map { uri ->
                 Callable {
@@ -457,7 +462,7 @@ class MainActivity : Activity() {
                     if (latency != null) uri to latency else null
                 }
             }
-            val results = executor.invokeAll(tasks, 2500, TimeUnit.MILLISECONDS)
+            val results = executor.invokeAll(tasks, 1800, TimeUnit.MILLISECONDS)
             return results.mapNotNull { future ->
                 if (future.isCancelled) null else runCatching { future.get() }.getOrNull()
             }.sortedBy { it.second }
@@ -470,7 +475,7 @@ class MainActivity : Activity() {
         if (host.isBlank() || port !in 1..65535) return null
         return try {
             val start = System.nanoTime()
-            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1500) }
+            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1000) }
             (System.nanoTime() - start) / 1_000_000
         } catch (_: Exception) { null }
     }
