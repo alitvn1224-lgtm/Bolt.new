@@ -1,0 +1,66 @@
+package app.rahgozar.android
+
+import java.util.Base64
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProxyProfileParserTest {
+    @Test
+    fun parsesVlessRealityWithIpv6AndTransport() {
+        val uri = "vless://11111111-1111-1111-1111-111111111111@[2001:db8::1]:443?security=reality&pbk=publicKey&sid=abcd&fp=chrome&type=ws&path=%2Fedge&host=cdn.example"
+        val profile = ProxyProfileParser.parse(uri)
+        assertEquals("vless", profile.type)
+        assertEquals("2001:db8::1", profile.server)
+        assertEquals(443, profile.port)
+        assertEquals("publicKey", profile.realityPublicKey)
+        assertEquals("ws", profile.transportType)
+        assertEquals("/edge", profile.transportPath)
+    }
+
+    @Test
+    fun parsesTrojanGrpcTls() {
+        val profile = ProxyProfileParser.parse("trojan://secret%3Avalue@gateway.example:443?sni=front.example&type=grpc&serviceName=tunnel")
+        assertEquals("trojan", profile.type)
+        assertEquals("secret:value", profile.password)
+        assertEquals("front.example", profile.serverName)
+        assertEquals("tunnel", profile.grpcServiceName)
+        assertTrue(profile.tlsEnabled)
+    }
+
+    @Test
+    fun parsesHysteria2ObfuscationAndTuicCredentials() {
+        val hy2 = ProxyProfileParser.parse("hysteria2://hy-secret@edge.example:443?sni=cdn.example&obfs=salamander&obfs-password=pepper")
+        assertEquals("hysteria2", hy2.type)
+        assertEquals("pepper", hy2.obfsPassword)
+        assertTrue(hy2.tlsEnabled)
+
+        val tuic = ProxyProfileParser.parse("tuic://11111111-1111-1111-1111-111111111111:secret@edge2.example:443?congestion_control=bbr&udp_relay_mode=quic")
+        assertEquals("tuic", tuic.type)
+        assertEquals("secret", tuic.password)
+        assertEquals("bbr", tuic.congestionControl)
+        assertEquals("quic", tuic.udpRelayMode)
+    }
+
+    @Test
+    fun parsesSip002ShadowsocksCredentials() {
+        val credentials = Base64.getEncoder().encodeToString("chacha20-ietf-poly1305:password".toByteArray())
+        val profile = ProxyProfileParser.parse("ss://$credentials@ss.example:8388")
+        assertEquals("shadowsocks", profile.type)
+        assertEquals("ss.example", profile.server)
+        assertEquals(8388, profile.port)
+        assertEquals("chacha20-ietf-poly1305", profile.method)
+        assertEquals("password", profile.password)
+    }
+
+    @Test
+    fun scannerAcceptsMultipleSchemesAndDeduplicates() {
+        val vless = "vless://11111111-1111-1111-1111-111111111111@a.example:443?security=tls"
+        val trojan = "trojan://secret@b.example:443?sni=b.example"
+        val body = "# list\n$vless\n$trojan\n$vless\nvmess://eyJ2IjoiMiJ9"
+        val candidates = ServerScanSupport.parseCandidates(body)
+        assertEquals(3, candidates.size)
+        assertTrue(candidates[0].startsWith("vless://"))
+        assertTrue(candidates[1].startsWith("trojan://"))
+    }
+}

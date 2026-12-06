@@ -61,59 +61,88 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     }
 
     private fun buildConfig(uri: String): String {
-        val raw = uri.removePrefix("vless://")
-        val noFragment = raw.substringBefore('#')
-        val authority = noFragment.substringBefore('?')
-        val query = noFragment.substringAfter('?', "")
-        val uuid = authority.substringBefore('@')
-        val endpoint = authority.substringAfter('@').substringBefore('/')
-        val host: String
-        val port: Int
-        if (endpoint.startsWith("[")) {
-            host = endpoint.substringAfter('[').substringBefore(']')
-            port = endpoint.substringAfter("]:").toInt()
-        } else {
-            host = endpoint.substringBefore(':')
-            port = endpoint.substringAfter(':').toInt()
-        }
-        require(uuid.isNotBlank() && host.isNotBlank() && port in 1..65535) { "لینک VLESS ناقص است" }
-        val params = query.split('&').mapNotNull {
-            val p = it.split('=', limit = 2)
-            if (p.size == 2) java.net.URLDecoder.decode(p[0], "UTF-8") to java.net.URLDecoder.decode(p[1], "UTF-8") else null
-        }.toMap()
-        val security = params["security"] ?: "none"
+        val profile = ProxyProfileParser.parse(uri)
         val outbound = JSONObject().apply {
-            put("type", "vless"); put("tag", "proxy"); put("server", host); put("server_port", port)
-            put("uuid", uuid); put("packet_encoding", "xudp")
-            params["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
-            if (security == "tls" || security == "reality") put("tls", JSONObject().apply {
-                put("enabled", true); put("server_name", params["sni"] ?: params["servername"] ?: host)
-                if (security == "reality") put("reality", JSONObject().apply {
-                    put("enabled", true); put("public_key", params["pbk"] ?: params["publicKey"] ?: "")
-                    put("short_id", params["sid"] ?: params["shortId"] ?: "")
-                })
-                params["fp"]?.takeIf { it.isNotBlank() && it != "unsafe" }?.let { put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
+            put("type", profile.type)
+            put("tag", "proxy")
+            put("server", profile.server)
+            put("server_port", profile.port)
+            when (profile.type) {
+                "vless" -> {
+                    put("uuid", profile.uuid)
+                    put("packet_encoding", "xudp")
+                    profile.flow?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                }
+                "trojan" -> put("password", profile.password)
+                "shadowsocks" -> {
+                    put("method", profile.method)
+                    put("password", profile.password)
+                    profile.plugin?.let { put("plugin", it) }
+                    profile.pluginOptions?.let { put("plugin_opts", it) }
+                }
+                "vmess" -> {
+                    put("uuid", profile.uuid)
+                    put("security", profile.vmessSecurity)
+                    put("alter_id", profile.alterId)
+                }
+                "hysteria2" -> {
+                    put("password", profile.password)
+                    if (!profile.obfsType.isNullOrBlank() && !profile.obfsPassword.isNullOrBlank()) {
+                        put("obfs", JSONObject().put("type", profile.obfsType).put("password", profile.obfsPassword))
+                    }
+                }
+                "tuic" -> {
+                    put("uuid", profile.uuid)
+                    put("password", profile.password)
+                    put("congestion_control", profile.congestionControl ?: "cubic")
+                    put("udp_relay_mode", profile.udpRelayMode ?: "native")
+                }
+                else -> error("پروتکل این لینک هنوز پشتیبانی نمی‌شود")
+            }
+
+            if (profile.tlsEnabled) put("tls", JSONObject().apply {
+                put("enabled", true)
+                put("server_name", profile.serverName ?: profile.server)
+                if (profile.allowInsecure) put("insecure", true)
+                val alpn = profile.alpn.ifEmpty {
+                    if (profile.type == "hysteria2" || profile.type == "tuic") listOf("h3") else emptyList()
+                }
+                if (alpn.isNotEmpty()) put("alpn", org.json.JSONArray(alpn))
+                if (profile.type == "vless" && !profile.realityPublicKey.isNullOrBlank()) {
+                    put("reality", JSONObject().apply {
+                        put("enabled", true)
+                        put("public_key", profile.realityPublicKey)
+                        put("short_id", profile.realityShortId ?: "")
+                    })
+                }
+                profile.fingerprint?.let {
+                    put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
+                }
             })
-            when (params["type"]) {
+
+            when (profile.transportType) {
                 "ws" -> put("transport", JSONObject().apply {
-                    put("type", "ws"); put("path", params["path"] ?: "/")
-                    params["host"]?.let { put("headers", JSONObject().put("Host", it)) }
+                    put("type", "ws")
+                    put("path", profile.transportPath ?: "/")
+                    profile.transportHost?.let { put("headers", JSONObject().put("Host", it)) }
                 })
-                "grpc" -> put("transport", JSONObject().apply { put("type", "grpc"); put("service_name", params["serviceName"] ?: "") })
+                "grpc" -> put("transport", JSONObject().apply {
+                    put("type", "grpc")
+                    put("service_name", profile.grpcServiceName ?: "")
+                })
                 "httpupgrade" -> put("transport", JSONObject().apply {
-                    put("type", "httpupgrade"); put("path", params["path"] ?: "/")
-                    params["host"]?.let { put("host", it) }
+                    put("type", "httpupgrade")
+                    put("path", profile.transportPath ?: "/")
+                    profile.transportHost?.let { put("host", it) }
                 })
                 "http" -> put("transport", JSONObject().apply {
                     put("type", "http")
-                    put("path", params["path"] ?: "/")
-                    params["host"]?.let { put("host", it) }
+                    put("path", profile.transportPath ?: "/")
+                    profile.transportHost?.let { put("host", org.json.JSONArray().put(it)) }
                 })
-                "xhttp" -> error("این نسخهٔ موتور sing-box از XHTTP پشتیبانی نمی‌کند")
+                "tcp", "", null -> Unit
+                else -> error("انتقال ${profile.transportType} در این نسخه پشتیبانی نمی‌شود")
             }
-        }
-        require(security != "reality" || (!params["pbk"].isNullOrBlank() && !params["sid"].isNullOrBlank())) {
-            "پارامترهای Reality (pbk و sid) در لینک نیست"
         }
         return JSONObject().apply {
             put("log", JSONObject().put("level", "info"))
@@ -131,7 +160,6 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             put("route", JSONObject().put("final", "proxy").put("auto_detect_interface", true))
         }.toString()
     }
-
     override fun usePlatformAutoDetectInterfaceControl() = true
     override fun autoDetectInterfaceControl(fd: Int) { if (!vpn.protect(fd)) Log.w(TAG, "protect(fd) failed") }
 
