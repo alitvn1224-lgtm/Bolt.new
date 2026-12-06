@@ -16,12 +16,12 @@ import javax.net.ssl.SSLSocketFactory
  * they do not scan arbitrary hosts or send packet-manipulation payloads.
  */
 internal object NetworkPathProbe {
-    private data class Canary(val host: String, val path: String, val expectedCode: Int)
+    private data class Canary(val host: String, val path: String)
 
     private val canaries = listOf(
-        Canary("www.gstatic.com", "/generate_204", 204),
-        Canary("cp.cloudflare.com", "/generate_204", 204),
-        Canary("www.cloudflare.com", "/cdn-cgi/trace", 200)
+        Canary("www.gstatic.com", "/generate_204"),
+        Canary("cp.cloudflare.com", "/generate_204"),
+        Canary("www.cloudflare.com", "/cdn-cgi/trace")
     )
 
     fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis {
@@ -81,13 +81,16 @@ internal object NetworkPathProbe {
                 return NetworkProbeTrace(dnsResolved = true, tcpConnected = false)
             }
 
+            val connectedSocket = rawSocket
+                ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = false)
             try {
-                tlsSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                    .createSocket(rawSocket, canary.host, 443, true) as SSLSocket
-                tlsSocket.soTimeout = timeoutMs
-                tlsSocket.startHandshake()
+                val securedSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(connectedSocket, canary.host, 443, true) as SSLSocket
+                tlsSocket = securedSocket
+                securedSocket.soTimeout = timeoutMs
+                securedSocket.startHandshake()
                 if (!HttpsURLConnection.getDefaultHostnameVerifier()
-                        .verify(canary.host, tlsSocket.session)
+                        .verify(canary.host, securedSocket.session)
                 ) {
                     return NetworkProbeTrace(
                         dnsResolved = true,
@@ -104,7 +107,9 @@ internal object NetworkPathProbe {
             }
 
             return try {
-                val writer = OutputStreamWriter(tlsSocket.outputStream, Charsets.US_ASCII)
+                val securedSocket = tlsSocket
+                    ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
+                val writer = OutputStreamWriter(securedSocket.outputStream, Charsets.US_ASCII)
                 writer.write("GET \${canary.path} HTTP/1.1\r\n")
                 writer.write("Host: \${canary.host}\r\n")
                 writer.write("Connection: close\r\n")
@@ -112,7 +117,7 @@ internal object NetworkPathProbe {
                 writer.write("Accept: */*\r\n\r\n")
                 writer.flush()
 
-                val reader = BufferedReader(InputStreamReader(tlsSocket.inputStream, Charsets.UTF_8))
+                val reader = BufferedReader(InputStreamReader(securedSocket.inputStream, Charsets.UTF_8))
                 val statusLine = reader.readLine().orEmpty()
                 val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
                 var contentType = ""
