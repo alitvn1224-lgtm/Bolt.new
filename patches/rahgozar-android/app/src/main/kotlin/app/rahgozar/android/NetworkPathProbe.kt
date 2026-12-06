@@ -6,14 +6,17 @@ import java.io.OutputStreamWriter
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Low-rate, bounded HTTPS diagnostics through the currently active Android
- * network route. The probes only contact fixed public connectivity canaries;
- * they do not scan arbitrary hosts or send packet-manipulation payloads.
+ * Low-rate HTTPS diagnostics through the active Android VPN route.
+ * Only fixed public canaries are contacted; no arbitrary host scanning or
+ * packet-manipulation payloads are used. A single wall-clock budget bounds
+ * DNS, TCP, TLS and HTTP work for the complete diagnostic.
  */
 internal object NetworkPathProbe {
     private data class Canary(val host: String, val path: String)
@@ -24,10 +27,13 @@ internal object NetworkPathProbe {
         Canary("www.cloudflare.com", "/cdn-cgi/trace")
     )
 
-    fun diagnose(timeoutMs: Int = 2_200): NetworkDiagnosis {
+    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis {
+        val budget = timeoutMs.coerceIn(1_000, 10_000)
+        val deadline = System.currentTimeMillis() + budget
         val traces = ArrayList<NetworkProbeTrace>(canaries.size)
         for (canary in canaries) {
-            val trace = probe(canary, timeoutMs.coerceIn(500, 5_000))
+            if (remaining(deadline) <= 0) break
+            val trace = probe(canary, deadline)
             traces += trace
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
@@ -60,38 +66,48 @@ internal object NetworkPathProbe {
         return NetworkFailureClassifier.classify(aggregateTrace)
     }
 
-    private fun probe(canary: Canary, timeoutMs: Int): NetworkProbeTrace {
-        val addresses = try {
-            InetAddress.getAllByName(canary.host)
-        } catch (_: Exception) {
-            return NetworkProbeTrace(dnsResolved = false)
-        }
+    private fun probe(canary: Canary, deadline: Long): NetworkProbeTrace {
+        val dnsBudget = remaining(deadline)
+        if (dnsBudget <= 0) return NetworkProbeTrace()
+        val addresses = resolve(canary.host, dnsBudget)
+            ?: return NetworkProbeTrace(dnsResolved = false)
         if (addresses.isEmpty()) return NetworkProbeTrace(dnsResolved = false)
 
         var rawSocket: Socket? = null
         var tlsSocket: SSLSocket? = null
         try {
+            var tcpAttempted = false
             for (address in addresses.take(2)) {
+                val connectBudget = remaining(deadline)
+                if (connectBudget <= 0) break
                 val candidate = Socket()
                 try {
-                    candidate.connect(InetSocketAddress(address, 443), timeoutMs)
+                    tcpAttempted = true
+                    candidate.connect(
+                        InetSocketAddress(address, 443),
+                        connectBudget.coerceAtMost(2_000)
+                    )
                     rawSocket = candidate
                     break
                 } catch (_: Exception) {
                     runCatching { candidate.close() }
                 }
             }
-            if (rawSocket == null) {
-                return NetworkProbeTrace(dnsResolved = true, tcpConnected = false)
-            }
-
             val connectedSocket = rawSocket
-                ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = false)
+                ?: return NetworkProbeTrace(
+                    dnsResolved = true,
+                    tcpConnected = if (tcpAttempted) false else null
+                )
+
+            val tlsBudget = remaining(deadline)
+            if (tlsBudget <= 0) {
+                return NetworkProbeTrace(dnsResolved = true, tcpConnected = true)
+            }
             try {
                 val securedSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(connectedSocket, canary.host, 443, true) as SSLSocket
                 tlsSocket = securedSocket
-                securedSocket.soTimeout = timeoutMs
+                securedSocket.soTimeout = tlsBudget
                 securedSocket.startHandshake()
                 if (!HttpsURLConnection.getDefaultHostnameVerifier()
                         .verify(canary.host, securedSocket.session)
@@ -110,12 +126,21 @@ internal object NetworkPathProbe {
                 )
             }
 
+            val httpBudget = remaining(deadline)
+            if (httpBudget <= 0) {
+                return NetworkProbeTrace(
+                    dnsResolved = true,
+                    tcpConnected = true,
+                    tlsHandshakeCompleted = true
+                )
+            }
             return try {
                 val securedSocket = tlsSocket
                     ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
+                securedSocket.soTimeout = httpBudget
                 val writer = OutputStreamWriter(securedSocket.outputStream, Charsets.US_ASCII)
-                writer.write("GET ${canary.path} HTTP/1.1\r\n")
-                writer.write("Host: ${canary.host}\r\n")
+                writer.write("GET \${canary.path} HTTP/1.1\r\n")
+                writer.write("Host: \${canary.host}\r\n")
                 writer.write("Connection: close\r\n")
                 writer.write("User-Agent: Rahgozar-Diagnostic/1\r\n")
                 writer.write("Accept: */*\r\n\r\n")
@@ -163,4 +188,19 @@ internal object NetworkPathProbe {
             runCatching { rawSocket?.close() }
         }
     }
+
+    private fun resolve(host: String, timeoutMs: Int): Array<InetAddress>? {
+        val task = FutureTask { InetAddress.getAllByName(host) }
+        val worker = Thread(task, "RahgozarDnsProbe").apply { isDaemon = true }
+        worker.start()
+        return try {
+            task.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            task.cancel(true)
+            null
+        }
+    }
+
+    private fun remaining(deadline: Long): Int =
+        (deadline - System.currentTimeMillis()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 }
