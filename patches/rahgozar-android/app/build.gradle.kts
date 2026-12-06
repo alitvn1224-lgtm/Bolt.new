@@ -15,8 +15,7 @@ android {
         versionName = "0.3.0"
     }
 
-    // Build small installable APKs for the two Android phone ABIs.
-    // Avoid bundling desktop x86 libraries or a huge universal APK.
+    // Produce two installable APKs: 64-bit ARM and legacy 32-bit ARM.
     splits {
         abi {
             isEnable = true
@@ -43,4 +42,5 @@ android {
 dependencies {
     implementation("com.github.singbox-android:libbox:1.14.7")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

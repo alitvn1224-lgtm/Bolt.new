@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var orb: OrbView
     private lateinit var scanButton: TextView
     private lateinit var autoButton: TextView
+    private val actionButtons = mutableListOf<TextView>()
     private val handler = Handler(Looper.getMainLooper())
     private val sources = listOf(
         "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
@@ -53,6 +54,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(0, 35, 25)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         window.decorView.systemUiVisibility = 0
+        ServerHealthStore.initialize(this)
         setContentView(buildScreen())
         renderState()
         handler.post(statusTicker)
@@ -93,6 +95,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(20), dp(8), dp(20), dp(12))
         }
         frame.addView(content, FrameLayout.LayoutParams(-1, -1))
@@ -108,6 +111,7 @@ class MainActivity : Activity() {
         content.addView(statusText, LinearLayout.LayoutParams(-1, dp(42)))
 
         orb = OrbView(this)
+        orb.contentDescription = "اتصال یا قطع اتصال VPN"
         content.addView(orb, LinearLayout.LayoutParams(-1, 0, 1f))
         orb.isClickable = true
         orb.isFocusable = true
@@ -172,7 +176,7 @@ class MainActivity : Activity() {
             setOnClickListener { if (!busy.get()) action() }
             isClickable = true
             isFocusable = true
-        }
+        }.also { actionButtons.add(it) }
 
     private fun roundedBackground(fill: Int, stroke: Int, radius: Int, strokeWidth: Int): android.graphics.drawable.Drawable {
         return android.graphics.drawable.GradientDrawable().apply {
@@ -219,7 +223,7 @@ class MainActivity : Activity() {
             var failure: String? = null
             try {
                 found = fetchCandidates()
-                measured = measureCandidates(found.take(20))
+                measured = measureCandidates(found.take(32))
             } catch (e: Exception) {
                 failure = e.message ?: "خطا در اسکن سرورها"
             }
@@ -296,10 +300,13 @@ class MainActivity : Activity() {
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("فهرست سرورها دریافت نشد")
 
-                val measured = measureCandidates(candidates.take(20))
-                val chosenFirst = listOfNotNull(selectedUri?.takeIf { it in candidates })
-                val ordered = (chosenFirst + measured.map { it.first } + candidates.take(5))
-                    .distinct().take(8)
+                val measured = measureCandidates(candidates.take(32))
+                val ordered = AdaptiveConnectionPlanner.rank(
+                    candidates = candidates,
+                    tcpLatencyMs = measured.toMap(),
+                    health = ServerHealthRegistry.ledger.snapshot(),
+                    selectedUri = selectedUri
+                ).take(12)
                 if (ordered.isEmpty()) throw IllegalStateException("سروری برای آزمایش وجود ندارد")
 
                 for ((index, uri) in ordered.withIndex()) {
@@ -307,7 +314,9 @@ class MainActivity : Activity() {
                         setStatus(UiState.CONNECTING, "آزمایش سرور ${index + 1} از ${ordered.size}…")
                     }
                     startVpn(uri)
-                    if (awaitTunnel(7_500)) {
+                    if (awaitTunnel(12_000)) {
+                        ServerHealthRegistry.ledger.recordSuccess(uri)
+                        ServerHealthStore.persist(this@MainActivity)
                         success = uri
                         successLatency = measured.firstOrNull { it.first == uri }?.second
                         val fallbacks = ordered.drop(index + 1)
@@ -317,9 +326,11 @@ class MainActivity : Activity() {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
                         break
                     }
+                    ServerHealthRegistry.ledger.recordFailure(uri)
+                    ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
-                if (success == null) failure = "اتصال تأیید نشد؛ سرورهای آزمایش‌شده پاسخ معتبر ندادند."
+                if (success == null) failure = "اتصال تأیید نشد. وضعیت موتور: ${RahgozarVpnService.lastStatus}؛ تشخیص شبکه: ${RahgozarVpnService.lastDiagnosisSummary}"
             } catch (e: Exception) {
                 failure = e.message ?: "خطای اتصال"
             } finally {
@@ -335,6 +346,7 @@ class MainActivity : Activity() {
                     } else {
                         state = UiState.OFF
                         renderState()
+                        renderInfo(failure ?: "اتصال برقرار نشد")
                         Toast.makeText(this, failure ?: "اتصال برقرار نشد", Toast.LENGTH_LONG).show()
                     }
                     setBusy(false)
@@ -371,6 +383,10 @@ class MainActivity : Activity() {
     }
 
     private fun startVpn(uri: String) {
+        // Clear a previous attempt's error before the asynchronous service start.
+        // Otherwise awaitTunnel() can reject the new attempt using stale status.
+        RahgozarVpnService.lastStatus = "در حال راه‌اندازی موتور برای سرور جدید"
+        RahgozarVpnService.lastDiagnosisSummary = "در انتظار بررسی تونل"
         val intent = Intent(this, RahgozarVpnService::class.java)
             .setAction(RahgozarVpnService.ACTION_START)
             .putExtra(RahgozarVpnService.EXTRA_SERVER_URI, uri)
@@ -385,7 +401,8 @@ class MainActivity : Activity() {
     private fun awaitTunnel(timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
-            if (isVpnTransportActive() && probeTunnel()) return true
+            val remainingMs = (end - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_500L).toInt()
+            if (isVpnTransportActive() && TunnelHealthProbe.verify(remainingMs)) return true
             if (RahgozarVpnService.lastStatus.startsWith("خطای اتصال")) return false
             Thread.sleep(500)
         }
@@ -399,28 +416,8 @@ class MainActivity : Activity() {
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
-    private fun probeTunnel(): Boolean {
-        if (!isVpnTransportActive()) return false
-        for (address in listOf(
-            "https://www.gstatic.com/generate_204",
-            "https://connectivitycheck.gstatic.com/generate_204"
-        )) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(address).openConnection() as HttpURLConnection
-                connection.connectTimeout = 1800
-                connection.readTimeout = 1800
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-                connection.connect()
-                if (connection.responseCode == 204) return true
-            } catch (_: Exception) {
-            } finally {
-                connection?.disconnect()
-            }
-        }
-        return false
-    }
+    private fun probeTunnel(): Boolean =
+        isVpnTransportActive() && TunnelHealthProbe.verify()
 
     private fun fetchCandidates(): List<String> {
         val executor = Executors.newFixedThreadPool(sources.size)
@@ -444,7 +441,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val results = executor.invokeAll(tasks, 7, TimeUnit.SECONDS)
+            val results = executor.invokeAll(tasks, 5, TimeUnit.SECONDS)
             val found = LinkedHashSet<String>()
             results.forEach { future ->
                 if (!future.isCancelled) runCatching { found.addAll(future.get()) }
@@ -457,7 +454,7 @@ class MainActivity : Activity() {
 
     private fun measureCandidates(candidates: List<String>): List<Pair<String, Long>> {
         if (candidates.isEmpty()) return emptyList()
-        val executor = Executors.newFixedThreadPool(min(10, candidates.size))
+        val executor = Executors.newFixedThreadPool(min(16, candidates.size))
         try {
             val tasks = candidates.map { uri ->
                 Callable {
@@ -465,7 +462,7 @@ class MainActivity : Activity() {
                     if (latency != null) uri to latency else null
                 }
             }
-            val results = executor.invokeAll(tasks, 2500, TimeUnit.MILLISECONDS)
+            val results = executor.invokeAll(tasks, 1800, TimeUnit.MILLISECONDS)
             return results.mapNotNull { future ->
                 if (future.isCancelled) null else runCatching { future.get() }.getOrNull()
             }.sortedBy { it.second }
@@ -478,7 +475,7 @@ class MainActivity : Activity() {
         if (host.isBlank() || port !in 1..65535) return null
         return try {
             val start = System.nanoTime()
-            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1500) }
+            Socket().use { it.connect(java.net.InetSocketAddress(host, port), 1000) }
             (System.nanoTime() - start) / 1_000_000
         } catch (_: Exception) { null }
     }
@@ -546,10 +543,11 @@ class MainActivity : Activity() {
     }
 
     private fun setBusy(value: Boolean) {
-        scanButton.isEnabled = !value
-        autoButton.isEnabled = !value
-        scanButton.alpha = if (value) 0.55f else 1f
-        autoButton.alpha = if (value) 0.55f else 1f
+        // Keep every action visually and functionally disabled during a background operation.
+        actionButtons.forEach { button ->
+            button.isEnabled = !value
+            button.alpha = if (value) 0.55f else 1f
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -570,12 +568,31 @@ private class GradientBackground(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val w = width.toFloat()
         val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // Approved Rahgozar backdrop: black upper area, deep green/teal lower gradient.
         paint.shader = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(Color.rgb(2, 5, 7), Color.rgb(2, 8, 8), Color.rgb(0, 48, 34), Color.rgb(0, 105, 67)),
+            intArrayOf(Color.rgb(2, 5, 7), Color.rgb(2, 8, 8), Color.rgb(0, 43, 36), Color.rgb(0, 83, 66)),
             floatArrayOf(0f, .52f, .84f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), h, paint)
+        canvas.drawRect(0f, 0f, w, h, paint)
         paint.shader = null
+
+        // Soft green glow near the bottom; intentionally no corner light spots.
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(w * .52f, h * 1.02f, w * .72f,
+            intArrayOf(Color.argb(42, 0, 255, 155), Color.argb(20, 0, 220, 145), Color.TRANSPARENT),
+            floatArrayOf(0f, .48f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+
+        // A single, very faint oversized ring on the right side of the background.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = resources.displayMetrics.density
+        paint.color = Color.argb(17, 95, 235, 205)
+        canvas.drawCircle(w * 1.01f, h * .53f, min(w, h) * .39f, paint)
+        paint.style = Paint.Style.FILL
     }
 }
 
