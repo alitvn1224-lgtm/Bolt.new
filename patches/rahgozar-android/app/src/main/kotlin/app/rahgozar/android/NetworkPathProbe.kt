@@ -32,7 +32,7 @@ internal object NetworkPathProbe {
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
                 trace.tlsHandshakeCompleted == true &&
-                trace.httpStatusCode in 200..299 &&
+                trace.httpStatusCode?.let { it in 200..299 } == true &&
                 !trace.httpBlockPageDetected
             ) {
                 return NetworkFailureClassifier.classify(trace)
