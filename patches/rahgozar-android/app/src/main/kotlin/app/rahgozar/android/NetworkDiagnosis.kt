@@ -36,7 +36,7 @@ internal enum class RecoveryHint {
 internal data class NetworkDiagnosis(
     val failures: Set<NetworkFailureStage>,
     val recoveryHints: List<RecoveryHint>,
-    val confidence: Double
+    val measurementCoverage: Double
 ) {
     val healthy: Boolean get() = failures.isEmpty()
 }
@@ -51,7 +51,6 @@ internal object NetworkFailureClassifier {
         val failures = linkedSetOf<NetworkFailureStage>()
         val hints = linkedSetOf<RecoveryHint>()
         var measured = 0
-        var failed = 0
 
         trace.dnsResolved?.let {
             measured++
@@ -102,11 +101,8 @@ internal object NetworkFailureClassifier {
             hints += RecoveryHint.KEEP_UDP_PROFILE_AS_UNVERIFIED
         }
 
-        failed = failures.size
-        val confidence = if (measured == 0) 0.0 else
-            (measured.toDouble() / 5.0).coerceIn(0.0, 1.0) *
-                (if (failed == 0) 0.65 else 0.65 + 0.35 * (failed.toDouble() / measured).coerceIn(0.0, 1.0))
+        val measurementCoverage = (measured.toDouble() / 5.0).coerceIn(0.0, 1.0)
 
-        return NetworkDiagnosis(failures, hints.toList(), confidence)
+        return NetworkDiagnosis(failures, hints.toList(), measurementCoverage)
     }
 }

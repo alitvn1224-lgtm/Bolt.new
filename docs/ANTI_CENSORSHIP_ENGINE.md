@@ -36,3 +36,13 @@ CI must run JVM unit tests and assemble debug APKs for the supported Android ABI
 ## Stage-aware network diagnosis
 
 The engine now has a pure, testable classifier for DNS, TCP, TLS, HTTP/block-page, and explicitly measured UDP handshake outcomes. Unmeasured stages remain unknown; a UDP datagram without a response is not enough to declare UDP blocked. The classifier returns explainable recovery hints rather than a single opaque "internet down" result. Live, in-country measurements and integration with active handshake probes remain a separate validation task.
+
+
+## Research basis and implementation boundaries
+
+- **IRBlock / USENIX Security 2025** measured DNS injection, HTTP block-page injection, and UDP disruption across Iranian networks. Its follow-up dashboard shows that filtering changes over time; a static country-wide assumption is therefore unsafe. References: https://www.usenix.org/conference/usenixsecurity25/presentation/tai and https://irblock.org/
+- **OONI measurement methodology** compares DNS, TCP, TLS and HTTP observations and warns that anomalies need to be interpreted over time and by network/ASN, not as one-off proof of blocking. Reference: https://ooni.org/support/interpreting-ooni-data/
+- **Geneva (University of Maryland)** demonstrates genetic search over packet-transformation strategies and reports deployments against censors including Iran. However, the research project explicitly warns that its packet manipulations can be detectable, do not encrypt or anonymize traffic, and cannot defeat IP blocking. It is not being embedded as a blind packet-tampering feature in the consumer VPN. Its useful design lesson is to experiment with bounded hypotheses and measure outcomes; any future packet-level experiment must be opt-in, isolated, reviewed, and must not weaken tunnel encryption. References: https://geneva.cs.umd.edu/ and https://github.com/Kkevsterrr/geneva
+- **2026 review of censorship measurement and circumvention** emphasizes that real-world effectiveness is rarely evaluated despite a large body of proposed methods. This is why CI success is not described as proof of Iranian-network circumvention. Reference: https://www.sciencedirect.com/science/article/pii/S1574013726001103
+
+The current classifier is an explainable policy model, not yet a live packet-level detector. It keeps unmeasured stages unknown and reports measurement coverage separately from diagnosis. Next, active diagnostics must measure each stage through the VPN tunnel, use low-rate independent canaries, and associate observations with the current network context without collecting user browsing history.
