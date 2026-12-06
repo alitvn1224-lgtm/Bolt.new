@@ -115,7 +115,7 @@ class RahgozarVpnService : VpnService() {
                 if (probeTunnel()) {
                     failures = 0
                     intervalMs = 30_000L
-                    lastStatus = "اتصال فعال است"
+                    lastStatus = "اتصال فعال است؛ $lastDiagnosisSummary"
                 } else {
                     failures++
                     intervalMs = RetryBackoff.delayMs(
@@ -125,11 +125,11 @@ class RahgozarVpnService : VpnService() {
                         jitterRatio = 0.15,
                         jitterUnit = ((failures * 37) % 100) / 100.0
                     )
-                    lastStatus = "پاسخ مسیر ضعیف است؛ بررسی مجدد ($failures/2)"
+                    lastStatus = "$lastDiagnosisSummary؛ بررسی مجدد ($failures/2)"
                     if (failures >= 2) {
                         failures = 0
                         if (!switchToFallback()) {
-                            lastStatus = "اتصال قطع شد؛ سرور جایگزین سالمی باقی نمانده است"
+                            lastStatus = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
                             updateNotification("اتصال قطع شد")
                         }
                     }
