@@ -16,11 +16,6 @@ import kotlin.concurrent.thread
 import java.util.concurrent.atomic.AtomicBoolean
 
 class RahgozarVpnService : VpnService() {
-    override fun onCreate() {
-        super.onCreate()
-        ServerHealthStore.initialize(this)
-    }
-
     @Volatile private var engine: SingBoxEngine? = null
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
