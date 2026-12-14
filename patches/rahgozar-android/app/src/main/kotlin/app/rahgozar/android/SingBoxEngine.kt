@@ -19,11 +19,18 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         check(VpnService.prepare(service) == null) { "مجوز VPN صادر نشده است" }
         stop()
         val config = buildConfig(serverUri)
-        val work = File(service.filesDir, "singbox").apply { mkdirs() }
+        val work = File(service.filesDir, "singbox").apply {
+            check(isDirectory || mkdirs()) { "Cannot create sing-box working directory" }
+        }
+        // Keep libbox temporary state inside the app-private sing-box directory.
+        // Android may evict cacheDir independently while a VPN session is active.
+        val temp = File(work, "tmp").apply {
+            check(isDirectory || mkdirs()) { "Cannot create sing-box temporary directory" }
+        }
         val setup = SetupOptions().apply {
             basePath = service.filesDir.absolutePath
             workingPath = work.absolutePath
-            tempPath = service.cacheDir.absolutePath
+            tempPath = temp.absolutePath
             logMaxLines = 1000
             debug = false
             appVersion = "2"
