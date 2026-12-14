@@ -15,7 +15,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Low-rate HTTPS diagnostics through the active Android VPN route.
+ * Low-rate HTTPS diagnostics through either the active VPN route or a selected underlying Android Network.
  * Only fixed public canaries are contacted; no arbitrary host scanning or
  * packet-manipulation payloads are used. A single wall-clock budget bounds
  * DNS, TCP, TLS and HTTP work for the complete diagnostic.
@@ -144,13 +144,14 @@ internal object NetworkPathProbe {
             if (httpBudget <= 0) {
                 return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true
                 )
             }
             return try {
                 val securedSocket = tlsSocket
-                    ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
+                    ?: return NetworkProbeTrace(dnsResolved = true, dnsPoisoningSuspected = poisonedDns, tcpConnected = true, tlsHandshakeCompleted = false)
                 securedSocket.soTimeout = httpBudget
                 val writer = OutputStreamWriter(securedSocket.outputStream, Charsets.US_ASCII)
                 writer.write("GET ${canary.path} HTTP/1.1\r\n")
@@ -184,6 +185,7 @@ internal object NetworkPathProbe {
                     listOf("blocked", "access denied", "filtered", "censored").any { it in body }
                 NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true,
                     httpStatusCode = status,
@@ -192,6 +194,7 @@ internal object NetworkPathProbe {
             } catch (_: Exception) {
                 NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true,
                     httpStatusCode = 0
