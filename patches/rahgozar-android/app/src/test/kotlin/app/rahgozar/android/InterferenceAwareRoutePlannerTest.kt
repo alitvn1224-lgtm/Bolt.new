@@ -58,7 +58,6 @@ class InterferenceAwareRoutePlannerTest {
         )
         assertTrue(ranked == listOf(first, second))
     }
-}
     @Test
     fun httpLayerInterferenceCanPreferAnyTlsWhenAProvisionedProfileExists() {
         val ordinary = "trojan://secret@plain.example:443"
@@ -68,4 +67,5 @@ class InterferenceAwareRoutePlannerTest {
         )
         assertEquals(anytls, ranked.first())
     }
+}
 
