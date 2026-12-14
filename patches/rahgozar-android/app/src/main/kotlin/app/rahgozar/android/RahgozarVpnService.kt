@@ -61,7 +61,7 @@ class RahgozarVpnService : VpnService() {
                 fallbacks = AdaptiveConnectionPlanner.rank(
                     incoming,
                     emptyMap(),
-                    ServerHealthRegistry.ledger.snapshot()
+                    ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey())
                 )
                 lastStatus = "اتصال فعال است؛ ${fallbacks.size} سرور جایگزین آماده"
                 startMonitor()
@@ -93,6 +93,16 @@ class RahgozarVpnService : VpnService() {
             stopSelf()
         }
         return START_STICKY
+    }
+
+    private fun currentNetworkContextKey(): String {
+        val manager = connectivityManager ?: return "unknown"
+        val candidates = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
+            .filterNot { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        val capabilities = candidates.firstOrNull {
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } ?: candidates.firstOrNull()
+        return NetworkContextKey.fromCapabilities(capabilities)
     }
 
     private fun startMonitor() {
@@ -138,7 +148,7 @@ class RahgozarVpnService : VpnService() {
 
     private fun switchToFallback(): Boolean {
         activeUri?.let {
-            ServerHealthRegistry.ledger.recordFailure(it)
+            ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
             ServerHealthStore.persist(this)
         }
         while (monitorRunning && fallbacks.isNotEmpty()) {
@@ -160,13 +170,13 @@ class RahgozarVpnService : VpnService() {
                     jitterUnit = ((next.hashCode().toLong() and 0x7fffffffL) % 1000L) / 1000.0
                 ))
                 if (probeTunnel()) {
-                    ServerHealthRegistry.ledger.recordSuccess(next)
+                    ServerHealthRegistry.ledger.recordSuccess(next, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this)
                     lastStatus = "به سرور جایگزین متصل شد"
                     updateNotification("اتصال برقرار است")
                     return true
                 }
-                ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
             } catch (e: Exception) {
                 ServerHealthRegistry.ledger.recordFailure(next)
