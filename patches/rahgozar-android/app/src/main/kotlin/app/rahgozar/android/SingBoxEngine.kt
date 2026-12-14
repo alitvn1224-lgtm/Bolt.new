@@ -81,12 +81,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     put("min_idle_session", 2)
                 }
                 "naive" -> {
-                    put("username", profile.username.orEmpty())
-                    put("password", profile.password.orEmpty())
-                    if (profile.extraHeaders.isNotEmpty()) {
-                        put("extra_headers", JSONObject(profile.extraHeaders))
+                    val naiveOutbound = NaiveOutboundConfigBuilder.build(profile)
+                    val keys = naiveOutbound.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        outbound.put(key, naiveOutbound.get(key))
                     }
-                    if (profile.naiveQuic) put("quic", true)
                 }
                 "shadowsocks" -> {
                     put("method", profile.method)
