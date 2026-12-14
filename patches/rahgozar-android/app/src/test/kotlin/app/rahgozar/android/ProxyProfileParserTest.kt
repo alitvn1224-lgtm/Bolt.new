@@ -82,3 +82,17 @@ class ProxyProfileParserTest {
         assertTrue(candidates[1].startsWith("trojan://"))
     }
 }
+    @Test
+    fun parsesAnyTlsAsNativeTlsOutboundProfile() {
+        val profile = ProxyProfileParser.parse(
+            "anytls://secret-password@edge.example:443?sni=cdn.example&fp=chrome"
+        )
+        assertEquals("anytls", profile.type)
+        assertEquals("edge.example", profile.server)
+        assertEquals(443, profile.port)
+        assertEquals("secret-password", profile.password)
+        assertTrue(profile.tlsEnabled)
+        assertEquals("cdn.example", profile.serverName)
+        assertEquals("chrome", profile.fingerprint)
+    }
+
