@@ -107,12 +107,13 @@ internal object NetworkPathProbe {
             val connectedSocket = rawSocket
                 ?: return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = if (tcpAttempted) false else null
                 )
 
             val tlsBudget = remaining(deadline)
             if (tlsBudget <= 0) {
-                return NetworkProbeTrace(dnsResolved = true, tcpConnected = true)
+                return NetworkProbeTrace(dnsResolved = true, dnsPoisoningSuspected = poisonedDns, tcpConnected = true)
             }
             try {
                 val securedSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
@@ -125,6 +126,7 @@ internal object NetworkPathProbe {
                 ) {
                     return NetworkProbeTrace(
                         dnsResolved = true,
+                        dnsPoisoningSuspected = poisonedDns,
                         tcpConnected = true,
                         tlsHandshakeCompleted = false
                     )
@@ -132,6 +134,7 @@ internal object NetworkPathProbe {
             } catch (_: Exception) {
                 return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = false
                 )
@@ -200,8 +203,30 @@ internal object NetworkPathProbe {
         }
     }
 
-    private fun resolve(host: String, timeoutMs: Int): Result<Array<InetAddress>>? {
-        val task = FutureTask { InetAddress.getAllByName(host) }
+    internal fun isSuspiciousDnsAnswer(address: InetAddress): Boolean {
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val a = bytes[0].toInt() and 0xff
+            val b = bytes[1].toInt() and 0xff
+            return a == 0 || a == 10 || a == 127 ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 100 && b in 64..127)
+        }
+        if (bytes.size == 16) {
+            val allZero = bytes.all { it.toInt() == 0 }
+            val loopback = bytes.take(15).all { it.toInt() == 0 } && bytes[15].toInt() == 1
+            val first = bytes[0].toInt() and 0xff
+            val second = bytes[1].toInt() and 0xff
+            return allZero || loopback || first in 0xfc..0xfd ||
+                (first == 0xfe && (second and 0xc0) == 0x80)
+        }
+        return true
+    }
+
+    private fun resolve(host: String, timeoutMs: Int, network: Network?): Result<Array<InetAddress>>? {
+        val task = FutureTask { network?.getAllByName(host) ?: InetAddress.getAllByName(host) }
         val worker = Thread(task, "RahgozarDnsProbe").apply { isDaemon = true }
         worker.start()
         return try {
