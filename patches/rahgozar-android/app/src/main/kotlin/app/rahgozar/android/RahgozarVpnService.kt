@@ -20,6 +20,7 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
     @Volatile private var activeUri: String? = null
+    @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     private var monitor: Thread? = null
     private val networkChanged = AtomicBoolean(false)
     private var connectivityManager: ConnectivityManager? = null
@@ -158,6 +159,8 @@ class RahgozarVpnService : VpnService() {
     }
 
     private fun switchToFallback(): Boolean {
+        val failedUri = activeUri
+        fallbacks = InterferenceAwareRoutePlanner.rank(fallbacks, lastDiagnosis, failedUri)
         activeUri?.let {
             ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
             ServerHealthStore.persist(this)
@@ -201,6 +204,7 @@ class RahgozarVpnService : VpnService() {
 
     private fun probeTunnel(): Boolean {
         val diagnosis = TunnelHealthProbe.diagnose()
+        lastDiagnosis = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION) -> "اختلال در مرحله DNS"
