@@ -45,10 +45,10 @@ internal object InterferenceAwareRoutePlanner {
         }
 
         if (NetworkFailureStage.TLS_HANDSHAKE in failures) {
-            // Reality and explicit uTLS fingerprints offer a materially
-            // different handshake path from ordinary TLS profiles.
+            // Prefer a separately provisioned Reality profile and a different
+            // SNI. Do not treat uTLS fingerprint labels as strong evidence:
+            // sing-box itself warns that uTLS imitation can be fingerprinted.
             if (!profile.realityPublicKey.isNullOrBlank()) score += 45
-            if (!profile.fingerprint.isNullOrBlank()) score += 18
             if (failedProfile != null &&
                 !profile.serverName.equals(failedProfile.serverName, ignoreCase = true)
             ) score += 12
