@@ -80,4 +80,18 @@ class InterferenceAwareRoutePlannerTest {
         )
         assertEquals(naive, httpRanked.first())
     }
+    @Test
+    fun udpFailurePenalizesNaiveQuicButKeepsNaiveHttpsPreferred() {
+        val naiveQuic = "naive+quic://secret@quic.example:443"
+        val naiveHttps = "naive+https://user:pass@https.example:443"
+        val trojan = "trojan://secret@tcp.example:443"
+
+        val ranked = InterferenceAwareRoutePlanner.rank(
+            listOf(naiveQuic, naiveHttps, trojan),
+            diagnosis(NetworkFailureStage.UDP_TRANSPORT)
+        )
+        assertEquals(naiveHttps, ranked.first())
+        assertTrue(ranked.indexOf(naiveQuic) > ranked.indexOf(naiveHttps))
+    }
+
 }
