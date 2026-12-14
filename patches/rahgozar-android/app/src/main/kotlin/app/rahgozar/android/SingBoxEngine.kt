@@ -85,7 +85,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     val keys = naiveOutbound.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        outbound.put(key, naiveOutbound.get(key))
+                        this.put(key, naiveOutbound.get(key))
                     }
                 }
                 "shadowsocks" -> {
