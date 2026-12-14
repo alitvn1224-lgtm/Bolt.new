@@ -11,7 +11,7 @@ The Android adapter emits the native sing-box `naive` outbound. Its TLS object i
 
 ## Compatibility gate
 
-The project currently consumes `com.github.singbox-android:libbox:1.14.7`. Upstream sing-box documents Naive outbound for Android and requires the Android NDK build path for that feature. The CI compile and test run is the first compatibility gate for this exact dependency. A successful Kotlin compile alone does not prove that the packaged native library contains the outbound; an integration/config validation or a live test with a real server is still required before describing it as operationally verified.
+The project currently consumes `com.github.singbox-android:libbox:1.14.7`. Upstream sing-box documents Naive outbound for Android and requires the Android NDK build path for that feature. The upstream sing-box v1.14.7 Android libbox build source explicitly includes the `with_naive_outbound` tag in its main Android variant (the legacy Android variant intentionally omits it). This confirms that the selected upstream build configuration includes the feature. CI still validates our app integration; a live test with a real server is required before describing it as operationally verified.
 
 ## Adaptive routing
 
