@@ -68,6 +68,15 @@ jobs:
         working-directory: rahgozar-android
         run: ./gradlew compileDebugKotlin testDebugUnitTest --stacktrace
 
+      - name: Verify pull requests do not assemble APKs
+        if: github.event_name == 'pull_request'
+        working-directory: rahgozar-android
+        run: |
+          if [ -d app/build/outputs/apk ] && find app/build/outputs/apk -type f -name '*.apk' -print -quit | grep -q .; then
+            echo "Unexpected APK output during pull-request CI"
+            exit 1
+          fi
+
       - name: Assemble APKs (explicit manual request only)
         if: github.event_name == 'workflow_dispatch'
         working-directory: rahgozar-android
