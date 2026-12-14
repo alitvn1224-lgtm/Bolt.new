@@ -7,7 +7,7 @@ Rahgozar imports user-provided sing-box NaiveProxy share links:
 - `extra-headers` may carry URL-encoded CRLF-separated header pairs.
 - When omitted, the URI port defaults to 443.
 
-The Android adapter emits the native sing-box `naive` outbound. Its TLS object is deliberately restricted to `enabled` and `server_name`; it does not copy uTLS fingerprints, ALPN overrides, or insecure-certificate flags because those are not part of Naive's supported TLS schema. Extra headers are parsed as individual name/value pairs and malformed names or line breaks in values are rejected.
+The Android adapter emits the native sing-box `naive` outbound. TLS is implicit for this outbound, so its TLS object emits only `server_name` (or the documented certificate/ECH fields when those are explicitly supported later). It does not emit the generic `enabled` flag, uTLS fingerprints, ALPN overrides, or insecure-certificate flags because those are not part of Naive's supported TLS schema. Extra headers are parsed as individual name/value pairs and malformed names or line breaks in values are rejected.
 
 ## Compatibility gate
 
