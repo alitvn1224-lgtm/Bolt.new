@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /**
  * Persists endpoint health only. Credentials and complete proxy URIs are never
- * written to disk; keys contain only normalized host:port pairs.
+ * written to disk; keys contain a coarse network class and normalized host:port.
  */
 internal object ServerHealthStore {
     private const val PREFS = "rahgozar_connection_health"
