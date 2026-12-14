@@ -60,6 +60,9 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
     }
 
     @Synchronized
+    fun snapshotAll(): Map<String, ServerHealth> = entries.toMap()
+
+    @Synchronized
     fun snapshot(networkContext: String = "any"): Map<String, ServerHealth> {
         val context = normalizeContext(networkContext)
         val result = LinkedHashMap<String, ServerHealth>()
