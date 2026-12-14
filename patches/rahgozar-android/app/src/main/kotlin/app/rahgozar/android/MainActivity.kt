@@ -201,19 +201,7 @@ class MainActivity : Activity() {
                     if (window.Rahgozar && typeof window.Rahgozar[action] === 'function') window.Rahgozar[action]();
                   });
                 });
-                const orb = root.querySelector('[role="img"]');
-                if (orb && orb.dataset.rgBound !== '1') {
-                  orb.dataset.rgBound = '1';
-                  orb.setAttribute('role', 'button');
-                  orb.setAttribute('tabindex', '0');
-                  orb.setAttribute('aria-label', 'Toggle VPN connection');
-                  orb.style.cursor = 'pointer';
-                  const toggle = function () { if (window.Rahgozar) window.Rahgozar.toggleVpn(); };
-                  orb.addEventListener('click', toggle);
-                  orb.addEventListener('keydown', function (event) {
-                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
-                  });
-                }
+                // The HTML screen owns the orb click/keyboard handler; do not bind it twice.
                 const title = Array.from(root.querySelectorAll('div')).find(function (e) {
                   return e.textContent.replace(/\s+/g, ' ').trim() === 'Connection Info';
                 });
