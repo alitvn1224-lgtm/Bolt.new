@@ -86,6 +86,43 @@ jobs:
             sha256sum "$APK"
           done
 
+      - name: Assemble and verify one universal APK
+        working-directory: rahgozar-android
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          base = Path("app/build/outputs/apk/debug/app-arm64-v8a-debug.apk")
+          other = Path("app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk")
+          out = Path("app/build/outputs/apk/debug/rahgozar-universal-unsigned.apk")
+          with zipfile.ZipFile(base) as a, zipfile.ZipFile(other) as b, zipfile.ZipFile(out, "w") as z:
+              seen = set()
+              for src, only_armv7 in ((a, False), (b, True)):
+                  for info in src.infolist():
+                      name = info.filename
+                      if name in seen:
+                          continue
+                      if name.startswith("META-INF/") and name.upper().endswith((".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")):
+                          continue
+                      if only_armv7 and not name.startswith("lib/armeabi-v7a/"):
+                          continue
+                      if not only_armv7 and name.startswith("lib/armeabi-v7a/"):
+                          continue
+                      z.writestr(info, src.read(name))
+                      seen.add(name)
+          PY
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 app/build/outputs/apk/debug/rahgozar-universal-unsigned.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
+          test -s "$HOME/.android/debug.keystore"
+          "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out app/build/outputs/apk/debug/rahgozar-universal.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/debug/rahgozar-universal.apk
+          "$BUILD_TOOLS/aapt" dump badging app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q "package: name='app.rahgozar'"
+          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q '^lib/arm64-v8a/'
+          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q '^lib/armeabi-v7a/'
+          sha256sum app/build/outputs/apk/debug/rahgozar-universal.apk
+
       - name: Summarize JVM unit-test results
         if: success()
         working-directory: rahgozar-android
@@ -131,5 +168,14 @@ jobs:
         with:
           name: rahgozar-armv7-debug-apk
           path: rahgozar-android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload one universal debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-universal-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/rahgozar-universal.apk
           if-no-files-found: error
           retention-days: 14
