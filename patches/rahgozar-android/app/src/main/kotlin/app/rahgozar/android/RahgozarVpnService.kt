@@ -160,6 +160,22 @@ class RahgozarVpnService : VpnService() {
 
     private fun switchToFallback(): Boolean {
         val failedUri = activeUri
+        // Diagnose the access network outside the VPN tunnel. This separates
+        // filtering on the carrier/Wi-Fi path from a proxy-only failure.
+        val underlayDiagnosis = diagnoseUnderlyingNetwork()
+        if (underlayDiagnosis != null &&
+            underlayDiagnosis.measurementCoverage >= 0.4 &&
+            underlayDiagnosis.failures.isNotEmpty()
+        ) {
+            lastDiagnosis = underlayDiagnosis
+            lastDiagnosisSummary = "تشخیص مسیر مستقیم شبکه: " + when {
+                NetworkFailureStage.DNS_RESOLUTION in underlayDiagnosis.failures -> "اختلال DNS"
+                NetworkFailureStage.TLS_HANDSHAKE in underlayDiagnosis.failures -> "اختلال TLS/SNI"
+                NetworkFailureStage.TCP_REACHABILITY in underlayDiagnosis.failures -> "اختلال TCP"
+                NetworkFailureStage.HTTP_BLOCK_PAGE in underlayDiagnosis.failures -> "تزریق صفحه مسدودسازی HTTP"
+                else -> "اختلال در مسیر دسترسی"
+            }
+        }
         fallbacks = InterferenceAwareRoutePlanner.rank(fallbacks, lastDiagnosis, failedUri)
         activeUri?.let {
             ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
@@ -200,6 +216,18 @@ class RahgozarVpnService : VpnService() {
             stopEngineOnly()
         }
         return false
+    }
+
+    private fun diagnoseUnderlyingNetwork(): NetworkDiagnosis? {
+        val manager = connectivityManager ?: return null
+        val network = manager.allNetworks.mapNotNull { candidate ->
+            val capabilities = manager.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) return@mapNotNull null
+            candidate to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.sortedByDescending { it.second }.firstOrNull()?.first ?: return null
+        return runCatching { NetworkPathProbe.diagnose(network, 5_000) }.getOrNull()
     }
 
     private fun probeTunnel(): Boolean {
