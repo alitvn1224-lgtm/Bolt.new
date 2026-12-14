@@ -51,7 +51,7 @@ internal object ServerHealthStore {
     fun persist(context: Context) {
         initialize(context)
         val array = JSONArray()
-        ServerHealthRegistry.ledger.snapshot().forEach { (endpoint, state) ->
+        ServerHealthRegistry.ledger.snapshotAll().forEach { (endpoint, state) ->
             array.put(JSONObject().apply {
                 put("endpoint", endpoint)
                 put("successes", state.successes)
