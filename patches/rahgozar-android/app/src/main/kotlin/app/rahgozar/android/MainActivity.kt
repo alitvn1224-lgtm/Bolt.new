@@ -74,6 +74,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(statusTicker)
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("Rahgozar")
+            webView.destroy()
+        }
         super.onDestroy()
     }
 
@@ -95,16 +100,44 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
-            settings.allowContentAccess = true
+            settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
             settings.useWideViewPort = false
             settings.loadWithOverviewMode = false
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addJavascriptInterface(UiBridge(), "Rahgozar")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    handler.postDelayed({ installUiBindings() }, 500)
+                    installUiBindings()
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean {
+                    val target = request?.url ?: return true
+                    return target.scheme != "file" || target.path != "/android_asset/VPN Home Screen.html"
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "Unable to load the home screen.", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
             loadUrl("file:///android_asset/VPN%20Home%20Screen.html")
@@ -114,36 +147,131 @@ class MainActivity : Activity() {
 
     private fun installUiBindings() {
         val script = """
-            (function(){
-              const root=document.querySelector('[data-document-role="page"]');
-              if(!root){setTimeout(()=>window.Rahgozar && window.Rahgozar.bindUi(),300);return;}
-              root.style.setProperty('width','100vw','important');
-              root.style.setProperty('height','100dvh','important');
-              root.style.setProperty('max-width','100vw','important');
-              const status=Array.from(root.querySelectorAll('span')).find(e=>e.textContent.trim()==='Not Connected');
-              if(status) status.id='rgStatus';
-              const buttons=Array.from(root.querySelectorAll('button'));
-              const actions=['selectServer','scanServers','autoConnect','speedTest','settings'];
-              buttons.slice(0,5).forEach((button,i)=>{if(button.dataset.rgBound)return;button.dataset.rgBound='1';button.addEventListener('click',()=>window.Rahgozar && window.Rahgozar[actions[i]]());});
-              const orb=root.querySelector('[role="img"]');
-              if(orb&&!orb.dataset.rgBound){orb.dataset.rgBound='1';orb.style.cursor='pointer';orb.addEventListener('click',()=>window.Rahgozar && window.Rahgozar.toggleVpn());}
-              const title=Array.from(root.querySelectorAll('div')).find(e=>e.childElementCount===1&&e.textContent.trim()==='Connection Info');
-              if(title&&title.nextElementSibling){const g=title.nextElementSibling;g.id='rgInfoGrid';const c=g.children;if(c.length>=4){c[0].id='rgServer';c[1].id='rgCountry';c[2].id='rgDuration';c[3].id='rgPing';}}
-              window.rahgozarSetStatus=(label)=>{const e=document.getElementById('rgStatus');if(e)e.textContent=label;};
-              window.rahgozarSetInfo=(server,country,duration,ping,extra)=>{const put=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};put('rgServer','Server: '+server);put('rgCountry','Country: '+country);put('rgDuration','Duration: '+duration);put('rgPing','Ping: '+ping);let x=document.getElementById('rgExtra');if(extra){if(!x){x=document.createElement('div');x.id='rgExtra';x.style.gridColumn='1 / -1';document.getElementById('rgInfoGrid')?.appendChild(x);}x.textContent=extra;}else if(x)x.remove();};
-              window.rahgozarSetBusy=(busy)=>buttons.forEach(x=>{x.disabled=busy;x.style.opacity=busy?'.55':'1';});
-              window.Rahgozar.bindUi=()=>{};
-              window.rahgozarSetStatus('Not Connected');
+            (function () {
+              if (window.__rahgozarUiBootstrapStarted) return;
+              window.__rahgozarUiBootstrapStarted = true;
+              var attempts = 0;
+              function installWhenReady() {
+                const root = document.querySelector('[data-document-role="page"]');
+                if (!root) {
+                  if (++attempts < 120) window.setTimeout(installWhenReady, 100);
+                  else if (window.Rahgozar) window.Rahgozar.uiLoadFailed("The reference screen did not finish loading.");
+                  return;
+                }
+                let viewport = document.querySelector('meta[name="viewport"]');
+                if (!viewport) {
+                  viewport = document.createElement('meta');
+                  viewport.name = 'viewport';
+                  document.head.appendChild(viewport);
+                }
+                viewport.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
+                document.documentElement.style.cssText += 'width:100%;height:100%;overflow:hidden;';
+                document.body.style.cssText += 'width:100vw;height:100dvh;min-height:0;margin:0;overflow:hidden;display:flex;align-items:center;justify-content:center;';
+                root.style.setProperty('width', '390px', 'important');
+                root.style.setProperty('height', '844px', 'important');
+                root.style.setProperty('max-width', 'none', 'important');
+                root.style.setProperty('max-height', 'none', 'important');
+                root.style.setProperty('flex', 'none', 'important');
+                root.style.setProperty('transform-origin', 'center center', 'important');
+                const fit = function () {
+                  const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth);
+                  const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+                  root.style.setProperty('transform', 'scale(' + Math.min(w / 390, h / 844) + ')', 'important');
+                };
+                fit();
+                window.addEventListener('resize', fit, { passive: true });
+                if (window.visualViewport) window.visualViewport.addEventListener('resize', fit, { passive: true });
+
+                const status = Array.from(root.querySelectorAll('span')).find(function (e) { return e.textContent.trim() === 'Not Connected'; });
+                if (status) status.id = 'rgStatus';
+                const actions = {
+                  'Select Server': 'selectServer',
+                  'Scan Servers': 'scanServers',
+                  'Auto Connect': 'autoConnect',
+                  'Speed Test': 'speedTest',
+                  'Settings': 'settings'
+                };
+                const buttons = Array.from(root.querySelectorAll('button'));
+                buttons.forEach(function (button) {
+                  const label = button.textContent.replace(/\s+/g, ' ').trim();
+                  const action = actions[label];
+                  if (!action || button.dataset.rgBound === '1') return;
+                  button.dataset.rgBound = '1';
+                  button.addEventListener('click', function () {
+                    if (window.Rahgozar && typeof window.Rahgozar[action] === 'function') window.Rahgozar[action]();
+                  });
+                });
+                const orb = root.querySelector('[role="img"]');
+                if (orb && orb.dataset.rgBound !== '1') {
+                  orb.dataset.rgBound = '1';
+                  orb.setAttribute('role', 'button');
+                  orb.setAttribute('tabindex', '0');
+                  orb.setAttribute('aria-label', 'Toggle VPN connection');
+                  orb.style.cursor = 'pointer';
+                  const toggle = function () { if (window.Rahgozar) window.Rahgozar.toggleVpn(); };
+                  orb.addEventListener('click', toggle);
+                  orb.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
+                  });
+                }
+                const title = Array.from(root.querySelectorAll('div')).find(function (e) {
+                  return e.textContent.replace(/\s+/g, ' ').trim() === 'Connection Info';
+                });
+                const grid = title ? title.nextElementSibling : null;
+                if (grid) {
+                  grid.id = 'rgInfoGrid';
+                  Array.from(grid.children).forEach(function (e) {
+                    const label = e.textContent.trim();
+                    if (label.indexOf('Server:') === 0) e.id = 'rgServer';
+                    else if (label.indexOf('Country:') === 0) e.id = 'rgCountry';
+                    else if (label.indexOf('Duration:') === 0) e.id = 'rgDuration';
+                    else if (label.indexOf('Ping:') === 0) e.id = 'rgPing';
+                  });
+                }
+                window.rahgozarSetStatus = function (label) {
+                  const e = document.getElementById('rgStatus');
+                  if (e) e.textContent = label;
+                };
+                window.rahgozarSetInfo = function (server, country, duration, ping, extra) {
+                  const put = function (id, value) { const e = document.getElementById(id); if (e) e.textContent = value; };
+                  put('rgServer', 'Server: ' + server);
+                  put('rgCountry', 'Country: ' + country);
+                  put('rgDuration', 'Duration: ' + duration);
+                  put('rgPing', 'Ping: ' + ping);
+                  let x = document.getElementById('rgExtra');
+                  if (extra) {
+                    if (!x && grid) {
+                      x = document.createElement('div');
+                      x.id = 'rgExtra';
+                      x.style.gridColumn = '1 / -1';
+                      grid.appendChild(x);
+                    }
+                    if (x) x.textContent = extra;
+                  } else if (x) x.remove();
+                };
+                window.rahgozarSetBusy = function (busy) {
+                  buttons.forEach(function (button) { button.disabled = busy; button.style.opacity = busy ? '.55' : '1'; });
+                };
+                if (window.Rahgozar) window.Rahgozar.uiReady();
+              }
+              installWhenReady();
             })();
         """.trimIndent()
         webView.evaluateJavascript(script, null)
-        uiReady = true
-        renderState()
-        renderInfo()
     }
 
     private inner class UiBridge {
-        @JavascriptInterface fun bindUi() { runOnUiThread { installUiBindings() } }
+        @JavascriptInterface fun uiReady() {
+            runOnUiThread {
+                uiReady = true
+                renderState()
+                renderInfo()
+                setBusy(busy.get())
+            }
+        }
+        @JavascriptInterface fun uiLoadFailed(message: String) {
+            runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
+        }
         @JavascriptInterface fun selectServer() { runOnUiThread { showServerPicker() } }
         @JavascriptInterface fun scanServers() { runOnUiThread { scanServers() } }
         @JavascriptInterface fun autoConnect() { runOnUiThread { autoConnect() } }
