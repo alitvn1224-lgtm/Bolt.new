@@ -169,6 +169,7 @@ class RahgozarVpnService : VpnService() {
         ) {
             lastDiagnosis = underlayDiagnosis
             lastDiagnosisSummary = "تشخیص مسیر مستقیم شبکه: " + when {
+                NetworkFailureStage.DNS_POISONING in underlayDiagnosis.failures -> "احتمال دستکاری پاسخ DNS"
                 NetworkFailureStage.DNS_RESOLUTION in underlayDiagnosis.failures -> "اختلال DNS"
                 NetworkFailureStage.TLS_HANDSHAKE in underlayDiagnosis.failures -> "اختلال TLS/SNI"
                 NetworkFailureStage.TCP_REACHABILITY in underlayDiagnosis.failures -> "اختلال TCP"
@@ -235,6 +236,7 @@ class RahgozarVpnService : VpnService() {
         lastDiagnosis = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
+            diagnosis.failures.contains(NetworkFailureStage.DNS_POISONING) -> "پاسخ DNS مشکوک به دستکاری است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION) -> "اختلال در مرحله DNS"
             diagnosis.failures.contains(NetworkFailureStage.TCP_REACHABILITY) -> "اختلال در برقراری TCP"
             diagnosis.failures.contains(NetworkFailureStage.TLS_HANDSHAKE) -> "اختلال در مذاکره TLS"
