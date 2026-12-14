@@ -8,6 +8,7 @@ package app.rahgozar.android
  */
 internal data class NetworkProbeTrace(
     val dnsResolved: Boolean? = null,
+    val dnsPoisoningSuspected: Boolean = false,
     val tcpConnected: Boolean? = null,
     val tlsHandshakeCompleted: Boolean? = null,
     val httpStatusCode: Int? = null,
@@ -17,6 +18,7 @@ internal data class NetworkProbeTrace(
 
 internal enum class NetworkFailureStage {
     DNS_RESOLUTION,
+    DNS_POISONING,
     TCP_REACHABILITY,
     TLS_HANDSHAKE,
     HTTP_RESPONSE,
@@ -26,6 +28,7 @@ internal enum class NetworkFailureStage {
 
 internal enum class RecoveryHint {
     RETRY_DNS_WITH_ALTERNATE_RESOLVER,
+    PREFER_LITERAL_IP_PROFILE,
     PREFER_TCP_BASED_PROFILE,
     TRY_DIFFERENT_TLS_COMPATIBLE_PROFILE,
     TRY_ALTERNATE_HTTP_TRANSPORT,
@@ -59,6 +62,11 @@ internal object NetworkFailureClassifier {
                 failures += NetworkFailureStage.DNS_RESOLUTION
                 hints += RecoveryHint.RETRY_DNS_WITH_ALTERNATE_RESOLVER
             }
+        }
+
+        if (trace.dnsPoisoningSuspected) {
+            failures += NetworkFailureStage.DNS_POISONING
+            hints += RecoveryHint.PREFER_LITERAL_IP_PROFILE
         }
 
         trace.tcpConnected?.let {

@@ -395,7 +395,7 @@ class MainActivity : Activity() {
                 val ordered = AdaptiveConnectionPlanner.rank(
                     candidates = candidates,
                     tcpLatencyMs = measured.toMap(),
-                    health = ServerHealthRegistry.ledger.snapshot(),
+                    health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
                     selectedUri = selectedUri
                 ).take(12)
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
@@ -406,7 +406,7 @@ class MainActivity : Activity() {
                     }
                     startVpn(uri)
                     if (awaitTunnel(12_000)) {
-                        ServerHealthRegistry.ledger.recordSuccess(uri)
+                        ServerHealthRegistry.ledger.recordSuccess(uri, networkContext = currentNetworkContextKey())
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
                         successLatency = measured.firstOrNull { it.first == uri }?.second
@@ -417,7 +417,7 @@ class MainActivity : Activity() {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
                         break
                     }
-                    ServerHealthRegistry.ledger.recordFailure(uri)
+                    ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
@@ -471,6 +471,16 @@ class MainActivity : Activity() {
             }
             busy.set(false)
         }
+    }
+
+    private fun currentNetworkContextKey(): String {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val candidates = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
+            .filterNot { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        val capabilities = candidates.firstOrNull {
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } ?: candidates.firstOrNull()
+        return NetworkContextKey.fromCapabilities(capabilities)
     }
 
     private fun startVpn(uri: String) {

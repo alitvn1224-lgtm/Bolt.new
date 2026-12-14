@@ -135,6 +135,28 @@ class ConnectionIntelligenceTest {
     }
 
     @Test
+    fun classifierRecognizesPrivateRangeDnsPoisoningSeparatelyFromResolverFailure() {
+        val diagnosis = NetworkFailureClassifier.classify(
+            NetworkProbeTrace(dnsResolved = true, dnsPoisoningSuspected = true)
+        )
+        assertTrue(diagnosis.failures.contains(NetworkFailureStage.DNS_POISONING))
+        assertTrue(diagnosis.recoveryHints.contains(RecoveryHint.PREFER_LITERAL_IP_PROFILE))
+        assertFalse(diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION))
+    }
+
+    @Test
+    fun snapshotAllRetainsIndependentNetworkScopedHistories() {
+        val ledger = ServerHealthLedger()
+        ledger.recordFailure(fast, 1_000L, networkContext = "cellular")
+        ledger.recordSuccess(fast, 2_000L, networkContext = "wifi")
+        val restored = ServerHealthLedger()
+        restored.restore(ledger.snapshotAll())
+
+        assertEquals(1, restored.snapshot("cellular")["fast.example:443"]!!.consecutiveFailures)
+        assertEquals(1, restored.snapshot("wifi")["fast.example:443"]!!.successes)
+    }
+
+    @Test
     fun retryBackoffIsBoundedAndSupportsDeterministicJitter() {
         assertEquals(500L, RetryBackoff.delayMs(0, jitterRatio = 0.0))
         assertEquals(2_000L, RetryBackoff.delayMs(2, jitterRatio = 0.0))

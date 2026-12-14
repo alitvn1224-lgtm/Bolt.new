@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /**
  * Persists endpoint health only. Credentials and complete proxy URIs are never
- * written to disk; keys contain only normalized host:port pairs.
+ * written to disk; keys contain a coarse network class and normalized host:port.
  */
 internal object ServerHealthStore {
     private const val PREFS = "rahgozar_connection_health"
@@ -51,7 +51,7 @@ internal object ServerHealthStore {
     fun persist(context: Context) {
         initialize(context)
         val array = JSONArray()
-        ServerHealthRegistry.ledger.snapshot().forEach { (endpoint, state) ->
+        ServerHealthRegistry.ledger.snapshotAll().forEach { (endpoint, state) ->
             array.put(JSONObject().apply {
                 put("endpoint", endpoint)
                 put("successes", state.successes)

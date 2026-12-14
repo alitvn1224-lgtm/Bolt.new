@@ -20,6 +20,7 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
     @Volatile private var activeUri: String? = null
+    @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     private var monitor: Thread? = null
     private val networkChanged = AtomicBoolean(false)
     private var connectivityManager: ConnectivityManager? = null
@@ -61,7 +62,7 @@ class RahgozarVpnService : VpnService() {
                 fallbacks = AdaptiveConnectionPlanner.rank(
                     incoming,
                     emptyMap(),
-                    ServerHealthRegistry.ledger.snapshot()
+                    ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey())
                 )
                 lastStatus = "اتصال فعال است؛ ${fallbacks.size} سرور جایگزین آماده"
                 startMonitor()
@@ -95,12 +96,23 @@ class RahgozarVpnService : VpnService() {
         return START_STICKY
     }
 
+    private fun currentNetworkContextKey(): String {
+        val manager = connectivityManager ?: return "unknown"
+        val candidates = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
+            .filterNot { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+        val capabilities = candidates.firstOrNull {
+            it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } ?: candidates.firstOrNull()
+        return NetworkContextKey.fromCapabilities(capabilities)
+    }
+
     private fun startMonitor() {
         if (monitorRunning) return
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
             var intervalMs = 30_000L
+            var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning) {
                 val deadline = System.currentTimeMillis() + intervalMs
                 while (monitorRunning && !networkChanged.get() && System.currentTimeMillis() < deadline) {
@@ -110,6 +122,16 @@ class RahgozarVpnService : VpnService() {
                 }
                 if (!monitorRunning) break
                 networkChanged.set(false)
+                val currentContext = currentNetworkContextKey()
+                if (currentContext != lastNetworkContext) {
+                    lastNetworkContext = currentContext
+                    fallbacks = AdaptiveConnectionPlanner.rank(
+                        fallbacks,
+                        emptyMap(),
+                        ServerHealthRegistry.ledger.snapshot(currentContext)
+                    )
+                    lastStatus = "تغییر نوع شبکه شناسایی شد؛ مسیرهای جایگزین دوباره رتبه‌بندی شدند"
+                }
                 if (probeTunnel()) {
                     failures = 0
                     intervalMs = 30_000L
@@ -137,8 +159,27 @@ class RahgozarVpnService : VpnService() {
     }
 
     private fun switchToFallback(): Boolean {
+        val failedUri = activeUri
+        // Diagnose the access network outside the VPN tunnel. This separates
+        // filtering on the carrier/Wi-Fi path from a proxy-only failure.
+        val underlayDiagnosis = diagnoseUnderlyingNetwork()
+        if (underlayDiagnosis != null &&
+            underlayDiagnosis.measurementCoverage >= 0.4 &&
+            underlayDiagnosis.failures.isNotEmpty()
+        ) {
+            lastDiagnosis = underlayDiagnosis
+            lastDiagnosisSummary = "تشخیص مسیر مستقیم شبکه: " + when {
+                NetworkFailureStage.DNS_POISONING in underlayDiagnosis.failures -> "احتمال دستکاری پاسخ DNS"
+                NetworkFailureStage.DNS_RESOLUTION in underlayDiagnosis.failures -> "اختلال DNS"
+                NetworkFailureStage.TLS_HANDSHAKE in underlayDiagnosis.failures -> "اختلال TLS/SNI"
+                NetworkFailureStage.TCP_REACHABILITY in underlayDiagnosis.failures -> "اختلال TCP"
+                NetworkFailureStage.HTTP_BLOCK_PAGE in underlayDiagnosis.failures -> "تزریق صفحه مسدودسازی HTTP"
+                else -> "اختلال در مسیر دسترسی"
+            }
+        }
+        fallbacks = InterferenceAwareRoutePlanner.rank(fallbacks, lastDiagnosis, failedUri)
         activeUri?.let {
-            ServerHealthRegistry.ledger.recordFailure(it)
+            ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
             ServerHealthStore.persist(this)
         }
         while (monitorRunning && fallbacks.isNotEmpty()) {
@@ -160,16 +201,16 @@ class RahgozarVpnService : VpnService() {
                     jitterUnit = ((next.hashCode().toLong() and 0x7fffffffL) % 1000L) / 1000.0
                 ))
                 if (probeTunnel()) {
-                    ServerHealthRegistry.ledger.recordSuccess(next)
+                    ServerHealthRegistry.ledger.recordSuccess(next, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this)
                     lastStatus = "به سرور جایگزین متصل شد"
                     updateNotification("اتصال برقرار است")
                     return true
                 }
-                ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
             } catch (e: Exception) {
-                ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
                 Log.w(TAG, "Fallback failed", e)
             }
@@ -178,10 +219,24 @@ class RahgozarVpnService : VpnService() {
         return false
     }
 
+    private fun diagnoseUnderlyingNetwork(): NetworkDiagnosis? {
+        val manager = connectivityManager ?: return null
+        val network = manager.allNetworks.mapNotNull { candidate ->
+            val capabilities = manager.getNetworkCapabilities(candidate) ?: return@mapNotNull null
+            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) return@mapNotNull null
+            candidate to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.sortedByDescending { it.second }.firstOrNull()?.first ?: return null
+        return runCatching { NetworkPathProbe.diagnose(network, 5_000) }.getOrNull()
+    }
+
     private fun probeTunnel(): Boolean {
         val diagnosis = TunnelHealthProbe.diagnose()
+        lastDiagnosis = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
+            diagnosis.failures.contains(NetworkFailureStage.DNS_POISONING) -> "پاسخ DNS مشکوک به دستکاری است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_RESOLUTION) -> "اختلال در مرحله DNS"
             diagnosis.failures.contains(NetworkFailureStage.TCP_REACHABILITY) -> "اختلال در برقراری TCP"
             diagnosis.failures.contains(NetworkFailureStage.TLS_HANDSHAKE) -> "اختلال در مذاکره TLS"

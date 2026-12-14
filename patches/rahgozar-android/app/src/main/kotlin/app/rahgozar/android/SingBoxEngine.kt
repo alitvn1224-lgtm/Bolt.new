@@ -74,6 +74,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     profile.flow?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
                 }
                 "trojan" -> put("password", profile.password)
+                "anytls" -> {
+                    put("password", profile.password)
+                    put("idle_session_check_interval", "30s")
+                    put("idle_session_timeout", "30s")
+                    put("min_idle_session", 2)
+                }
                 "shadowsocks" -> {
                     put("method", profile.method)
                     put("password", profile.password)

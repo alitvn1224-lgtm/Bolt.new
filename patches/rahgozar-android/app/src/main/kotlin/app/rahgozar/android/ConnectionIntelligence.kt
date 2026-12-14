@@ -20,8 +20,13 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
     private val entries = LinkedHashMap<String, ServerHealth>(capacity, 0.75f, true)
 
     @Synchronized
-    fun recordSuccess(uri: String, nowMs: Long = System.currentTimeMillis()) {
-        val key = endpointKey(uri) ?: return
+    fun recordSuccess(
+        uri: String,
+        nowMs: Long = System.currentTimeMillis(),
+        networkContext: String = "any"
+    ) {
+        val endpoint = endpointKey(uri) ?: return
+        val key = scopedKey(networkContext, endpoint)
         val old = entries[key] ?: ServerHealth()
         entries[key] = old.copy(
             successes = min(20, old.successes + 1),
@@ -33,8 +38,13 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
     }
 
     @Synchronized
-    fun recordFailure(uri: String, nowMs: Long = System.currentTimeMillis()) {
-        val key = endpointKey(uri) ?: return
+    fun recordFailure(
+        uri: String,
+        nowMs: Long = System.currentTimeMillis(),
+        networkContext: String = "any"
+    ) {
+        val endpoint = endpointKey(uri) ?: return
+        val key = scopedKey(networkContext, endpoint)
         val old = entries[key] ?: ServerHealth()
         val failures = min(8, old.consecutiveFailures + 1)
         val cooldown = if (failures < 2) 0L else {
@@ -50,7 +60,26 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
     }
 
     @Synchronized
-    fun snapshot(): Map<String, ServerHealth> = entries.toMap()
+    fun snapshotAll(): Map<String, ServerHealth> = entries.toMap()
+
+    @Synchronized
+    fun snapshot(networkContext: String = "any"): Map<String, ServerHealth> {
+        val context = normalizeContext(networkContext)
+        val result = LinkedHashMap<String, ServerHealth>()
+        // Legacy/global observations remain useful, but a network-specific
+        // observation overrides them for the same endpoint.
+        fun applyScope(targetScope: String) {
+            entries.forEach { (storedKey, value) ->
+                val separator = storedKey.indexOf('|')
+                val scope = if (separator >= 0) storedKey.substring(0, separator) else "any"
+                val endpoint = if (separator >= 0) storedKey.substring(separator + 1) else storedKey
+                if (scope == targetScope) result[endpoint] = value
+            }
+        }
+        applyScope("any")
+        if (context != "any") applyScope(context)
+        return result
+    }
 
     @Synchronized
     fun restore(snapshot: Map<String, ServerHealth>) {
@@ -58,11 +87,21 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
         snapshot.entries
             .sortedBy { maxOf(it.value.lastSuccessAtMs, it.value.lastFailureAtMs) }
             .takeLast(capacity)
-            .forEach { (key, value) -> entries[key] = value }
+            .forEach { (key, value) ->
+                val normalized = if (key.contains('|')) key else scopedKey("any", key)
+                entries[normalized] = value
+            }
     }
 
     @Synchronized
     fun clear() = entries.clear()
+
+    private fun scopedKey(networkContext: String, endpoint: String): String =
+        "${normalizeContext(networkContext)}|$endpoint"
+
+    private fun normalizeContext(value: String): String =
+        value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+            .take(24).ifBlank { "unknown" }
 
     private fun trim() {
         while (entries.size > capacity) {

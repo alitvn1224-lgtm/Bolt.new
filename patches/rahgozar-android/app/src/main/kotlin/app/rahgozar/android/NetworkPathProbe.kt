@@ -3,6 +3,7 @@ package app.rahgozar.android
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import android.net.Network
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -14,7 +15,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Low-rate HTTPS diagnostics through the active Android VPN route.
+ * Low-rate HTTPS diagnostics through either the active VPN route or a selected underlying Android Network.
  * Only fixed public canaries are contacted; no arbitrary host scanning or
  * packet-manipulation payloads are used. A single wall-clock budget bounds
  * DNS, TCP, TLS and HTTP work for the complete diagnostic.
@@ -28,13 +29,20 @@ internal object NetworkPathProbe {
         Canary("example.com", "/")
     )
 
-    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis {
+    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis =
+        diagnoseOnNetwork(null, timeoutMs)
+
+    /** Runs the same canaries on a specific non-VPN Android Network. */
+    fun diagnose(network: Network, timeoutMs: Int = 6_000): NetworkDiagnosis =
+        diagnoseOnNetwork(network, timeoutMs)
+
+    private fun diagnoseOnNetwork(network: Network?, timeoutMs: Int): NetworkDiagnosis {
         val budget = timeoutMs.coerceIn(1_000, 10_000)
         val deadline = System.currentTimeMillis() + budget
         val traces = ArrayList<NetworkProbeTrace>(canaries.size)
         for (canary in canaries) {
             if (remaining(deadline) <= 0) break
-            val trace = probe(canary, deadline)
+            val trace = probe(canary, deadline, network)
             traces += trace
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
@@ -62,17 +70,19 @@ internal object NetworkPathProbe {
             httpStatusCode = traces.mapNotNull { it.httpStatusCode }.firstOrNull { it in 200..299 }
                 ?: traces.mapNotNull { it.httpStatusCode }.lastOrNull(),
             httpBlockPageDetected = traces.any { it.httpBlockPageDetected },
-            udpHandshakeCompleted = null
+            udpHandshakeCompleted = null,
+            dnsPoisoningSuspected = traces.any { it.dnsPoisoningSuspected }
         )
         return NetworkFailureClassifier.classify(aggregateTrace)
     }
 
-    private fun probe(canary: Canary, deadline: Long): NetworkProbeTrace {
+    private fun probe(canary: Canary, deadline: Long, network: Network?): NetworkProbeTrace {
         val dnsBudget = remaining(deadline)
         if (dnsBudget <= 0) return NetworkProbeTrace()
-        val resolution = resolve(canary.host, dnsBudget) ?: return NetworkProbeTrace()
+        val resolution = resolve(canary.host, dnsBudget, network) ?: return NetworkProbeTrace()
         val addresses = resolution.getOrNull() ?: return NetworkProbeTrace(dnsResolved = false)
         if (addresses.isEmpty()) return NetworkProbeTrace(dnsResolved = false)
+        val poisonedDns = addresses.any(::isSuspiciousDnsAnswer)
 
         var rawSocket: Socket? = null
         var tlsSocket: SSLSocket? = null
@@ -81,7 +91,7 @@ internal object NetworkPathProbe {
             for (address in addresses.take(2)) {
                 val connectBudget = remaining(deadline)
                 if (connectBudget <= 0) break
-                val candidate = Socket()
+                val candidate = network?.socketFactory?.createSocket() ?: Socket()
                 try {
                     tcpAttempted = true
                     candidate.connect(
@@ -97,12 +107,13 @@ internal object NetworkPathProbe {
             val connectedSocket = rawSocket
                 ?: return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = if (tcpAttempted) false else null
                 )
 
             val tlsBudget = remaining(deadline)
             if (tlsBudget <= 0) {
-                return NetworkProbeTrace(dnsResolved = true, tcpConnected = true)
+                return NetworkProbeTrace(dnsResolved = true, dnsPoisoningSuspected = poisonedDns, tcpConnected = true)
             }
             try {
                 val securedSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
@@ -115,6 +126,7 @@ internal object NetworkPathProbe {
                 ) {
                     return NetworkProbeTrace(
                         dnsResolved = true,
+                        dnsPoisoningSuspected = poisonedDns,
                         tcpConnected = true,
                         tlsHandshakeCompleted = false
                     )
@@ -122,6 +134,7 @@ internal object NetworkPathProbe {
             } catch (_: Exception) {
                 return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = false
                 )
@@ -131,13 +144,14 @@ internal object NetworkPathProbe {
             if (httpBudget <= 0) {
                 return NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true
                 )
             }
             return try {
                 val securedSocket = tlsSocket
-                    ?: return NetworkProbeTrace(dnsResolved = true, tcpConnected = true, tlsHandshakeCompleted = false)
+                    ?: return NetworkProbeTrace(dnsResolved = true, dnsPoisoningSuspected = poisonedDns, tcpConnected = true, tlsHandshakeCompleted = false)
                 securedSocket.soTimeout = httpBudget
                 val writer = OutputStreamWriter(securedSocket.outputStream, Charsets.US_ASCII)
                 writer.write("GET ${canary.path} HTTP/1.1\r\n")
@@ -171,6 +185,7 @@ internal object NetworkPathProbe {
                     listOf("blocked", "access denied", "filtered", "censored").any { it in body }
                 NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true,
                     httpStatusCode = status,
@@ -179,6 +194,7 @@ internal object NetworkPathProbe {
             } catch (_: Exception) {
                 NetworkProbeTrace(
                     dnsResolved = true,
+                    dnsPoisoningSuspected = poisonedDns,
                     tcpConnected = true,
                     tlsHandshakeCompleted = true,
                     httpStatusCode = 0
@@ -190,8 +206,30 @@ internal object NetworkPathProbe {
         }
     }
 
-    private fun resolve(host: String, timeoutMs: Int): Result<Array<InetAddress>>? {
-        val task = FutureTask { InetAddress.getAllByName(host) }
+    internal fun isSuspiciousDnsAnswer(address: InetAddress): Boolean {
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val a = bytes[0].toInt() and 0xff
+            val b = bytes[1].toInt() and 0xff
+            return a == 0 || a == 10 || a == 127 ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 100 && b in 64..127)
+        }
+        if (bytes.size == 16) {
+            val allZero = bytes.all { it.toInt() == 0 }
+            val loopback = bytes.take(15).all { it.toInt() == 0 } && bytes[15].toInt() == 1
+            val first = bytes[0].toInt() and 0xff
+            val second = bytes[1].toInt() and 0xff
+            return allZero || loopback || first in 0xfc..0xfd ||
+                (first == 0xfe && (second and 0xc0) == 0x80)
+        }
+        return true
+    }
+
+    private fun resolve(host: String, timeoutMs: Int, network: Network?): Result<Array<InetAddress>>? {
+        val task = FutureTask { network?.getAllByName(host) ?: InetAddress.getAllByName(host) }
         val worker = Thread(task, "RahgozarDnsProbe").apply { isDaemon = true }
         worker.start()
         return try {
