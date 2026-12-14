@@ -3,6 +3,7 @@ package app.rahgozar.android
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import android.net.Network
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -28,13 +29,20 @@ internal object NetworkPathProbe {
         Canary("example.com", "/")
     )
 
-    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis {
+    fun diagnose(timeoutMs: Int = 6_000): NetworkDiagnosis =
+        diagnoseOnNetwork(null, timeoutMs)
+
+    /** Runs the same canaries on a specific non-VPN Android Network. */
+    fun diagnose(network: Network, timeoutMs: Int = 6_000): NetworkDiagnosis =
+        diagnoseOnNetwork(network, timeoutMs)
+
+    private fun diagnoseOnNetwork(network: Network?, timeoutMs: Int): NetworkDiagnosis {
         val budget = timeoutMs.coerceIn(1_000, 10_000)
         val deadline = System.currentTimeMillis() + budget
         val traces = ArrayList<NetworkProbeTrace>(canaries.size)
         for (canary in canaries) {
             if (remaining(deadline) <= 0) break
-            val trace = probe(canary, deadline)
+            val trace = probe(canary, deadline, network)
             traces += trace
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
@@ -67,10 +75,10 @@ internal object NetworkPathProbe {
         return NetworkFailureClassifier.classify(aggregateTrace)
     }
 
-    private fun probe(canary: Canary, deadline: Long): NetworkProbeTrace {
+    private fun probe(canary: Canary, deadline: Long, network: Network?): NetworkProbeTrace {
         val dnsBudget = remaining(deadline)
         if (dnsBudget <= 0) return NetworkProbeTrace()
-        val resolution = resolve(canary.host, dnsBudget) ?: return NetworkProbeTrace()
+        val resolution = resolve(canary.host, dnsBudget, network) ?: return NetworkProbeTrace()
         val addresses = resolution.getOrNull() ?: return NetworkProbeTrace(dnsResolved = false)
         if (addresses.isEmpty()) return NetworkProbeTrace(dnsResolved = false)
 
@@ -81,7 +89,7 @@ internal object NetworkPathProbe {
             for (address in addresses.take(2)) {
                 val connectBudget = remaining(deadline)
                 if (connectBudget <= 0) break
-                val candidate = Socket()
+                val candidate = network?.socketFactory?.createSocket() ?: Socket()
                 try {
                     tcpAttempted = true
                     candidate.connect(
