@@ -65,12 +65,16 @@ internal class ServerHealthLedger(private val capacity: Int = 256) {
         val result = LinkedHashMap<String, ServerHealth>()
         // Legacy/global observations remain useful, but a network-specific
         // observation overrides them for the same endpoint.
-        entries.forEach { (storedKey, value) ->
-            val separator = storedKey.indexOf('|')
-            val scope = if (separator >= 0) storedKey.substring(0, separator) else "any"
-            val endpoint = if (separator >= 0) storedKey.substring(separator + 1) else storedKey
-            if (scope == "any" || scope == context) result[endpoint] = value
+        fun applyScope(targetScope: String) {
+            entries.forEach { (storedKey, value) ->
+                val separator = storedKey.indexOf('|')
+                val scope = if (separator >= 0) storedKey.substring(0, separator) else "any"
+                val endpoint = if (separator >= 0) storedKey.substring(separator + 1) else storedKey
+                if (scope == targetScope) result[endpoint] = value
+            }
         }
+        applyScope("any")
+        if (context != "any") applyScope(context)
         return result
     }
 
