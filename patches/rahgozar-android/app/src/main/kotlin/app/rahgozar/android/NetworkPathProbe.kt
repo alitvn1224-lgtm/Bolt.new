@@ -70,7 +70,8 @@ internal object NetworkPathProbe {
             httpStatusCode = traces.mapNotNull { it.httpStatusCode }.firstOrNull { it in 200..299 }
                 ?: traces.mapNotNull { it.httpStatusCode }.lastOrNull(),
             httpBlockPageDetected = traces.any { it.httpBlockPageDetected },
-            udpHandshakeCompleted = null
+            udpHandshakeCompleted = null,
+            dnsPoisoningSuspected = traces.any { it.dnsPoisoningSuspected }
         )
         return NetworkFailureClassifier.classify(aggregateTrace)
     }
@@ -81,6 +82,7 @@ internal object NetworkPathProbe {
         val resolution = resolve(canary.host, dnsBudget, network) ?: return NetworkProbeTrace()
         val addresses = resolution.getOrNull() ?: return NetworkProbeTrace(dnsResolved = false)
         if (addresses.isEmpty()) return NetworkProbeTrace(dnsResolved = false)
+        val poisonedDns = addresses.any(::isSuspiciousDnsAnswer)
 
         var rawSocket: Socket? = null
         var tlsSocket: SSLSocket? = null
