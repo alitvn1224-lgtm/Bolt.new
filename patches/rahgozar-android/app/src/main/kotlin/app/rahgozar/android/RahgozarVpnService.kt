@@ -111,6 +111,7 @@ class RahgozarVpnService : VpnService() {
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
             var intervalMs = 30_000L
+            var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning) {
                 val deadline = System.currentTimeMillis() + intervalMs
                 while (monitorRunning && !networkChanged.get() && System.currentTimeMillis() < deadline) {
@@ -120,6 +121,16 @@ class RahgozarVpnService : VpnService() {
                 }
                 if (!monitorRunning) break
                 networkChanged.set(false)
+                val currentContext = currentNetworkContextKey()
+                if (currentContext != lastNetworkContext) {
+                    lastNetworkContext = currentContext
+                    fallbacks = AdaptiveConnectionPlanner.rank(
+                        fallbacks,
+                        emptyMap(),
+                        ServerHealthRegistry.ledger.snapshot(currentContext)
+                    )
+                    lastStatus = "تغییر نوع شبکه شناسایی شد؛ مسیرهای جایگزین دوباره رتبه‌بندی شدند"
+                }
                 if (probeTunnel()) {
                     failures = 0
                     intervalMs = 30_000L
@@ -179,7 +190,7 @@ class RahgozarVpnService : VpnService() {
                 ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
             } catch (e: Exception) {
-                ServerHealthRegistry.ledger.recordFailure(next)
+                ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
                 Log.w(TAG, "Fallback failed", e)
             }
