@@ -81,7 +81,6 @@ class ProxyProfileParserTest {
         assertTrue(candidates[0].startsWith("vless://"))
         assertTrue(candidates[1].startsWith("trojan://"))
     }
-}
     @Test
     fun parsesAnyTlsAsNativeTlsOutboundProfile() {
         val profile = ProxyProfileParser.parse(
@@ -95,4 +94,5 @@ class ProxyProfileParserTest {
         assertEquals("cdn.example", profile.serverName)
         assertEquals("chrome", profile.fingerprint)
     }
+}
 
