@@ -165,7 +165,7 @@ internal object ProxyProfileParser {
             require(name.isNotBlank() && name.none { it <= ' ' || it == ':' }) {
                 "نام هدر اضافهٔ Naive معتبر نیست"
             }
-            require(value.none { it == '\\r' || it == '\\n' }) { "مقدار هدر اضافهٔ Naive معتبر نیست" }
+            require(value.none { it == '\r' || it == '\n' }) { "مقدار هدر اضافهٔ Naive معتبر نیست" }
             name to value
         }
     }
