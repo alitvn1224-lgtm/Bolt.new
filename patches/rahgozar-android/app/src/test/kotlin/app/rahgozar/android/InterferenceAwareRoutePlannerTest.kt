@@ -59,3 +59,13 @@ class InterferenceAwareRoutePlannerTest {
         assertTrue(ranked == listOf(first, second))
     }
 }
+    @Test
+    fun httpLayerInterferenceCanPreferAnyTlsWhenAProvisionedProfileExists() {
+        val ordinary = "trojan://secret@plain.example:443"
+        val anytls = "anytls://secret@padded.example:443?sni=cdn.example"
+        val ranked = InterferenceAwareRoutePlanner.rank(
+            listOf(ordinary, anytls), diagnosis(NetworkFailureStage.HTTP_BLOCK_PAGE)
+        )
+        assertEquals(anytls, ranked.first())
+    }
+
