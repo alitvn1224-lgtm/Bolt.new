@@ -353,7 +353,7 @@ class MainActivity : Activity() {
     private fun showServerPicker() {
         if (serverUris.isEmpty()) {
             AlertDialog.Builder(this).setMessage("No server list yet. Run Scan Servers first.")
-                .setPositiveButton("Scan", null).show()
+                .setPositiveButton("Scan") { _, _ -> scanServers() }.show()
             return
         }
         val labels = serverUris.mapIndexed { i, uri ->
