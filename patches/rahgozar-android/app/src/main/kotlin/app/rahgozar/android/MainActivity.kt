@@ -194,7 +194,7 @@ class MainActivity : Activity() {
                 const buttons = Array.from(root.querySelectorAll('button'));
                 buttons.forEach(function (button) {
                   const label = button.textContent.replace(/\s+/g, ' ').trim();
-                  const action = actions[label];
+                  const action = button.dataset.rgAction || actions[label];
                   if (!action || button.dataset.rgBound === '1') return;
                   button.dataset.rgBound = '1';
                   button.addEventListener('click', function () {
