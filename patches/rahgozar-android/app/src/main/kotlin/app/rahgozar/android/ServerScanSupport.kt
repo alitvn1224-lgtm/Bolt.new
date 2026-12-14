@@ -23,7 +23,7 @@ internal object ServerScanSupport {
             .filterNot { it.contains("type=xhttp", ignoreCase = true) }
             .filter { candidate -> runCatching { ProxyProfileParser.parse(candidate) }.isSuccess }
             .distinct()
-            .take(60)
+            .take(500)
             .toList()
     }
 
