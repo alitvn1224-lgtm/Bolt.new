@@ -45,4 +45,12 @@ class ServerScanSupportTest {
         assertEquals(-1, ServerScanSupport.port("vless://id@example.net:nope"))
         assertTrue(ServerScanSupport.parseCandidates("garbage").isEmpty())
     }
+    @Test
+    fun keepsUpToFiveHundredCandidatesPerFeed() {
+        val body = (1..520).joinToString("\n") { index ->
+            "vless://11111111-1111-1111-1111-%012d@example-%d.net:443?security=tls".format(index, index)
+        }
+        assertEquals(500, ServerScanSupport.parseCandidates(body).size)
+    }
+
 }
