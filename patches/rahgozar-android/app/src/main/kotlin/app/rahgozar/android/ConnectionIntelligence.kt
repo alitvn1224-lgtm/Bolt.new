@@ -1,9 +1,6 @@
 package app.rahgozar.android
 
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.LinkedHashMap
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -103,57 +100,13 @@ internal object AdaptiveConnectionPlanner {
         health: Map<String, ServerHealth>,
         selectedUri: String? = null,
         nowMs: Long = System.currentTimeMillis()
-    ): List<String> {
-        data class Scored(val uri: String, val hostKey: String, val score: Double, val index: Int)
-
-        val unique = candidates.distinct()
-        val scored = unique.mapIndexed { index, uri ->
-            val key = ServerHealthLedger.endpointKey(uri)
-            val state = key?.let { health[it] } ?: ServerHealth()
-            val latency = tcpLatencyMs[uri]
-            var score = 50.0
-
-            // RTT has a capped influence; protocol-level success matters more.
-            if (latency != null) score += 18.0 - min(3_000L, max(0L, latency)) / 200.0
-
-            if (state.lastSuccessAtMs > 0L) {
-                val age = max(0L, nowMs - state.lastSuccessAtMs)
-                val freshness = (1.0 - age.toDouble() / (6.0 * 60 * 60 * 1000)).coerceIn(0.0, 1.0)
-                score += 24.0 * freshness
-            }
-
-            if (state.consecutiveFailures > 0) {
-                val failureAge = max(0L, nowMs - state.lastFailureAtMs)
-                val decay = (1.0 - failureAge.toDouble() / (30.0 * 60 * 1000)).coerceIn(0.15, 1.0)
-                score -= min(44.0, state.consecutiveFailures * 11.0) * decay
-            }
-
-            if (state.cooldownUntilMs > nowMs) score -= 90.0
-            if (uri == selectedUri) score += 12.0
-
-            // Stable sub-point tie-break prevents needless reshuffling.
-            val tieBreak = ((uri.hashCode().toLong() and 0x7fffffffL) % 997L) / 9970.0
-            Scored(uri, key ?: "unknown:$index", score + tieBreak, index)
-        }.toMutableList()
-
-        // Prefer endpoint diversity when scores are close; one blocked host
-        // should not consume the entire first batch of connection attempts.
-        val result = ArrayList<String>(scored.size)
-        var previousHost: String? = null
-        while (scored.isNotEmpty()) {
-            val bestScore = scored.maxOf { it.score }
-            val best = if (previousHost == null) {
-                scored.maxByOrNull { it.score }
-            } else {
-                scored.filter { it.hostKey != previousHost && it.score >= bestScore - 12.0 }
-                    .maxByOrNull { it.score } ?: scored.maxByOrNull { it.score }
-            } ?: break
-            result.add(best.uri)
-            previousHost = best.hostKey
-            scored.remove(best)
-        }
-        return result
-    }
+    ): List<String> = EvidenceAdaptiveRoutePlanner.rank(
+        candidates = candidates,
+        tcpLatencyMs = tcpLatencyMs,
+        health = health,
+        selectedUri = selectedUri,
+        nowMs = nowMs
+    )
 }
 
 /** Bounded exponential retry with caller-supplied entropy for deterministic tests. */
