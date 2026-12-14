@@ -94,5 +94,36 @@ class ProxyProfileParserTest {
         assertEquals("cdn.example", profile.serverName)
         assertEquals("chrome", profile.fingerprint)
     }
-}
+    @Test
+    fun parsesNaiveHttpsCredentialsHeadersAndDefaultPort() {
+        val profile = ProxyProfileParser.parse(
+            "naive+https://alice:secret@edge.example/?extra-headers=X-User%3Aalice%0D%0AX-Mode%3Afast#DE"
+        )
+        assertEquals("naive", profile.type)
+        assertEquals("edge.example", profile.server)
+        assertEquals(443, profile.port)
+        assertEquals("alice", profile.username)
+        assertEquals("secret", profile.password)
+        assertEquals("alice", profile.extraHeaders["X-User"])
+        assertEquals("fast", profile.extraHeaders["X-Mode"])
+        assertTrue(profile.tlsEnabled)
+        assertEquals("edge.example", profile.serverName)
+    }
 
+    @Test
+    fun parsesNaiveQuicAndPasswordOnlyUserInfo() {
+        val profile = ProxyProfileParser.parse("naive+quic://secret@quic.example:8443")
+        assertEquals("naive", profile.type)
+        assertEquals(8443, profile.port)
+        assertEquals("", profile.username)
+        assertEquals("secret", profile.password)
+        assertTrue(profile.naiveQuic)
+    }
+
+    @Test
+    fun rejectsMalformedNaiveExtraHeaders() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ProxyProfileParser.parse("naive+https://u:p@edge.example:443?extra-headers=not-a-header")
+        }
+    }
+}
