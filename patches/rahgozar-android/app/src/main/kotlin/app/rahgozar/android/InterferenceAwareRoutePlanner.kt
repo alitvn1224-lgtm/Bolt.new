@@ -56,6 +56,7 @@ internal object InterferenceAwareRoutePlanner {
 
         if (NetworkFailureStage.HTTP_BLOCK_PAGE in failures) {
             if (!profile.realityPublicKey.isNullOrBlank()) score += 30
+            if (profile.type == "anytls") score += 20
             if (profile.transportType in setOf("ws", "grpc", "httpupgrade", "http")) score += 12
         } else if (NetworkFailureStage.HTTP_RESPONSE in failures) {
             if (profile.transportType in setOf("ws", "grpc", "httpupgrade", "http")) score += 8
