@@ -475,7 +475,10 @@ class MainActivity : Activity() {
                         val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
                             .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(fallbacks))
-                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                        // This service is already in the foreground from ACTION_START.
+                        // Do not call startForegroundService for a bookkeeping-only action:
+                        // ACTION_SET_FALLBACKS does not create a new foreground notification.
+                        startService(intent)
                         break
                     }
                     ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
