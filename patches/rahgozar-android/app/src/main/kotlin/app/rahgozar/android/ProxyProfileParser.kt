@@ -90,7 +90,7 @@ internal object ProxyProfileParser {
             "vless", "tuic" -> userParts.firstOrNull()
             else -> null
         }
-        val username = if (isNaive) userParts.firstOrNull().orEmpty() else null
+        val username = if (isNaive && userInfo.contains(':')) userParts.firstOrNull().orEmpty() else if (isNaive) "" else null
         val password = when (scheme) {
             "trojan", "hysteria2", "hy2", "anytls" -> userInfo
             "tuic" -> userParts.getOrNull(1)
