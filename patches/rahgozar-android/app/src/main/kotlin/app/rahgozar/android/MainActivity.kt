@@ -41,11 +41,20 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private var uiReady = false
     private val handler = Handler(Looper.getMainLooper())
+    // Public community feeds. They are untrusted candidates, not guaranteed working VPNs.
+    // Prefer multi-protocol sources so sing-box can try VLESS/Reality, VMess, Trojan,
+    // Shadowsocks, Hysteria2 and TUIC profiles rather than only VLESS.
     private val sources = listOf(
-        "https://raw.githubusercontent.com/mehrtat/vless-collector/main/vless.txt",
-        "https://cdn.jsdelivr.net/gh/mehrtat/vless-collector@main/vless.txt",
-        "https://raw.githubusercontent.com/3000S-HTTP/sNSub/main/output/configs_vless_vmess_base64.txt",
-        "https://cdn.jsdelivr.net/gh/3000S-HTTP/sNSub@main/output/configs_vless_vmess_base64.txt"
+        "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt",
+        "https://cdn.jsdelivr.net/gh/morpheusadam/v2ray-config@main/subs/bundles/best.txt",
+        "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran.txt",
+        "https://cdn.jsdelivr.net/gh/morpheusadam/v2ray-config@main/subs/bundles/iran.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/vless.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/vmess.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/trojan.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/shadowsocks.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/hysteria2.txt",
+        "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/tuic.txt"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -201,19 +210,7 @@ class MainActivity : Activity() {
                     if (window.Rahgozar && typeof window.Rahgozar[action] === 'function') window.Rahgozar[action]();
                   });
                 });
-                const orb = root.querySelector('[role="img"]');
-                if (orb && orb.dataset.rgBound !== '1') {
-                  orb.dataset.rgBound = '1';
-                  orb.setAttribute('role', 'button');
-                  orb.setAttribute('tabindex', '0');
-                  orb.setAttribute('aria-label', 'Toggle VPN connection');
-                  orb.style.cursor = 'pointer';
-                  const toggle = function () { if (window.Rahgozar) window.Rahgozar.toggleVpn(); };
-                  orb.addEventListener('click', toggle);
-                  orb.addEventListener('keydown', function (event) {
-                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
-                  });
-                }
+                // The HTML screen owns the orb click/keyboard handler; do not bind it twice.
                 const title = Array.from(root.querySelectorAll('div')).find(function (e) {
                   return e.textContent.replace(/\s+/g, ' ').trim() === 'Connection Info';
                 });
@@ -314,7 +311,7 @@ class MainActivity : Activity() {
             var failure: String? = null
             try {
                 found = fetchCandidates()
-                measured = measureCandidates(found.take(32))
+                measured = measureCandidates(found.take(100))
             } catch (e: Exception) {
                 failure = e.message ?: "Server scan failed"
             }
@@ -391,7 +388,7 @@ class MainActivity : Activity() {
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("Could not retrieve server list")
 
-                val measured = measureCandidates(candidates.take(32))
+                val measured = measureCandidates(candidates.take(100))
                 val ordered = AdaptiveConnectionPlanner.rank(
                     candidates = candidates,
                     tcpLatencyMs = measured.toMap(),
@@ -527,8 +524,8 @@ class MainActivity : Activity() {
                 Callable {
                     val connection = URL(source).openConnection() as HttpURLConnection
                     try {
-                        connection.connectTimeout = 3500
-                        connection.readTimeout = 5000
+                        connection.connectTimeout = 5000
+                        connection.readTimeout = 7000
                         connection.requestMethod = "GET"
                         connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.5")
                         connection.setRequestProperty("Accept", "text/plain,*/*")
@@ -542,12 +539,12 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val results = executor.invokeAll(tasks, 5, TimeUnit.SECONDS)
+            val results = executor.invokeAll(tasks, 9, TimeUnit.SECONDS)
             val found = LinkedHashSet<String>()
             results.forEach { future ->
                 if (!future.isCancelled) runCatching { found.addAll(future.get()) }
             }
-            return found.take(40)
+            return found.take(1500)
         } finally {
             executor.shutdownNow()
         }
@@ -555,7 +552,7 @@ class MainActivity : Activity() {
 
     private fun measureCandidates(candidates: List<String>): List<Pair<String, Long>> {
         if (candidates.isEmpty()) return emptyList()
-        val executor = Executors.newFixedThreadPool(min(16, candidates.size))
+        val executor = Executors.newFixedThreadPool(min(24, candidates.size))
         try {
             val tasks = candidates.map { uri ->
                 Callable {
@@ -563,7 +560,7 @@ class MainActivity : Activity() {
                     if (latency != null) uri to latency else null
                 }
             }
-            val results = executor.invokeAll(tasks, 1800, TimeUnit.MILLISECONDS)
+            val results = executor.invokeAll(tasks, 7000, TimeUnit.MILLISECONDS)
             return results.mapNotNull { future ->
                 if (future.isCancelled) null else runCatching { future.get() }.getOrNull()
             }.sortedBy { it.second }
