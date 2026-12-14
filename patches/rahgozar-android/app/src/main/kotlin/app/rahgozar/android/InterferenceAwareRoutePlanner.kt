@@ -49,6 +49,7 @@ internal object InterferenceAwareRoutePlanner {
             // SNI. Do not treat uTLS fingerprint labels as strong evidence:
             // sing-box itself warns that uTLS imitation can be fingerprinted.
             if (!profile.realityPublicKey.isNullOrBlank()) score += 45
+            if (profile.type == "naive") score += 18
             if (failedProfile != null &&
                 !profile.serverName.equals(failedProfile.serverName, ignoreCase = true)
             ) score += 12
@@ -56,6 +57,7 @@ internal object InterferenceAwareRoutePlanner {
 
         if (NetworkFailureStage.HTTP_BLOCK_PAGE in failures) {
             if (!profile.realityPublicKey.isNullOrBlank()) score += 30
+            if (profile.type == "naive") score += 35
             if (profile.type == "anytls") score += 20
             if (profile.transportType in setOf("ws", "grpc", "httpupgrade", "http")) score += 12
         } else if (NetworkFailureStage.HTTP_RESPONSE in failures) {
