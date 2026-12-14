@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, ui/android-studio-ready, fix/parallel-server-scan, feat/adaptive-censorship-resilience, integration/rahgozar-complete, feat/english-reference-ui]
+    branches: [main, ui/android-studio-ready, fix/parallel-server-scan, feat/adaptive-censorship-resilience, integration/rahgozar-complete, feat/english-reference-ui, feat/naiveproxy-android-support]
   pull_request:
     branches: [main]
   workflow_dispatch:
