@@ -67,5 +67,17 @@ class InterferenceAwareRoutePlannerTest {
         )
         assertEquals(anytls, ranked.first())
     }
+    @Test
+    fun tlsAndHttpInterferenceCanPreferNaiveWhenAProvisionedProfileExists() {
+        val ordinary = "trojan://secret@plain.example:443"
+        val naive = "naive+https://user:pass@browser-like.example:443"
+        val tlsRanked = InterferenceAwareRoutePlanner.rank(
+            listOf(ordinary, naive), diagnosis(NetworkFailureStage.TLS_HANDSHAKE), ordinary
+        )
+        assertEquals(naive, tlsRanked.first())
+        val httpRanked = InterferenceAwareRoutePlanner.rank(
+            listOf(ordinary, naive), diagnosis(NetworkFailureStage.HTTP_BLOCK_PAGE)
+        )
+        assertEquals(naive, httpRanked.first())
+    }
 }
-
