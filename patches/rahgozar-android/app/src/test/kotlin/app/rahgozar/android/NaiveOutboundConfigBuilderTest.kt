@@ -25,8 +25,8 @@ class NaiveOutboundConfigBuilderTest {
 
         val tls = outbound.getJSONObject("tls")
         assertEquals("edge.example", tls.getString("server_name"))
-        assertEquals(1, tls.length())
-        assertFalse(tls.has("enabled"))
+        assertEquals(2, tls.length())
+        assertTrue(tls.getBoolean("enabled"))
         assertFalse(tls.has("insecure"))
         assertFalse(tls.has("utls"))
         assertFalse(tls.has("alpn"))
@@ -42,7 +42,7 @@ class NaiveOutboundConfigBuilderTest {
         assertEquals(8443, outbound.getInt("server_port"))
         assertEquals("secret", outbound.getString("password"))
         assertEquals("quic.example", outbound.getJSONObject("tls").getString("server_name"))
-        assertEquals(1, outbound.getJSONObject("tls").length())
+        assertEquals(2, outbound.getJSONObject("tls").length())
     }
 
     @Test
