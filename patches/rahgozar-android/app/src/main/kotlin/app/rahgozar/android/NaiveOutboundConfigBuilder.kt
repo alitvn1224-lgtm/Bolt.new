@@ -25,10 +25,12 @@ internal object NaiveOutboundConfigBuilder {
             }
             if (profile.naiveQuic) put("quic", true)
 
-            // Naive's outbound TLS schema accepts server_name/certificate/
-            // certificate_path/ech. TLS is implicit and must not emit the
-            // generic "enabled" or unsupported TLS options here.
-            put("tls", JSONObject().put("server_name", profile.serverName ?: profile.server))
+            // Naive requires TLS. Keep the generic enable switch and SNI,
+            // but do not emit unsupported uTLS/ALPN/insecure/Reality fields.
+            put("tls", JSONObject().apply {
+                put("enabled", true)
+                put("server_name", profile.serverName ?: profile.server)
+            })
         }
     }
 }
