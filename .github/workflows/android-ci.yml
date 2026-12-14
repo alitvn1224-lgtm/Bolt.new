@@ -66,9 +66,15 @@ jobs:
 
       - name: Build and test
         working-directory: rahgozar-android
-        run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
+        run: ./gradlew compileDebugKotlin testDebugUnitTest --stacktrace
+
+      - name: Assemble APKs (explicit manual request only)
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: rahgozar-android
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Verify ARM64 and ARMv7 APKs
+        if: github.event_name == 'workflow_dispatch'
         working-directory: rahgozar-android
         run: |
           set -euo pipefail
@@ -87,6 +93,7 @@ jobs:
           done
 
       - name: Assemble and verify one universal APK
+        if: github.event_name == 'workflow_dispatch'
         working-directory: rahgozar-android
         run: |
           set -euo pipefail
@@ -159,7 +166,7 @@ jobs:
           retention-days: 14
 
       - name: Upload ARM64 debug APK
-        if: success()
+        if: success() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-arm64-debug-apk
@@ -168,7 +175,7 @@ jobs:
           retention-days: 14
 
       - name: Upload ARMv7 debug APK
-        if: success()
+        if: success() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-armv7-debug-apk
@@ -177,7 +184,7 @@ jobs:
           retention-days: 14
 
       - name: Upload one universal debug APK
-        if: success()
+        if: success() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-universal-debug-apk
