@@ -115,12 +115,17 @@ jobs:
           PY
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
           "$BUILD_TOOLS/zipalign" -f -p 4 app/build/outputs/apk/debug/rahgozar-universal-unsigned.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
-          test -s "$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          fi
           "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out app/build/outputs/apk/debug/rahgozar-universal.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
           "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/debug/rahgozar-universal.apk
-          "$BUILD_TOOLS/aapt" dump badging app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q "package: name='app.rahgozar'"
-          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q '^lib/arm64-v8a/'
-          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk | grep -q '^lib/armeabi-v7a/'
+          "$BUILD_TOOLS/aapt" dump badging app/build/outputs/apk/debug/rahgozar-universal.apk > app/build/outputs/apk/debug/universal-badging.txt
+          grep -q "package: name='app.rahgozar'" app/build/outputs/apk/debug/universal-badging.txt
+          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk > app/build/outputs/apk/debug/universal-entries.txt
+          grep -q '^lib/arm64-v8a/' app/build/outputs/apk/debug/universal-entries.txt
+          grep -q '^lib/armeabi-v7a/' app/build/outputs/apk/debug/universal-entries.txt
           sha256sum app/build/outputs/apk/debug/rahgozar-universal.apk
 
       - name: Summarize JVM unit-test results
