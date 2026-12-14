@@ -32,7 +32,7 @@ internal object InterferenceAwareRoutePlanner {
         var score = 0
         val failures = diagnosis.failures
 
-        if (NetworkFailureStage.DNS_RESOLUTION in failures) {
+        if (NetworkFailureStage.DNS_RESOLUTION in failures || NetworkFailureStage.DNS_POISONING in failures) {
             // A literal endpoint IP avoids the bootstrap DNS dependency.
             if (isIpLiteral(profile.server)) score += 60
         }
