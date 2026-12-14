@@ -14,7 +14,10 @@ internal data class ProxyProfile(
     val server: String,
     val port: Int,
     val uuid: String? = null,
+    val username: String? = null,
     val password: String? = null,
+    val extraHeaders: Map<String, String> = emptyMap(),
+    val naiveQuic: Boolean = false,
     val method: String? = null,
     val vmessSecurity: String = "auto",
     val alterId: Int = 0,
@@ -39,7 +42,10 @@ internal data class ProxyProfile(
 )
 
 internal object ProxyProfileParser {
-    private val supported = setOf("vless", "trojan", "ss", "vmess", "hysteria2", "hy2", "tuic", "anytls")
+    private val supported = setOf(
+        "vless", "trojan", "ss", "vmess", "hysteria2", "hy2", "tuic", "anytls",
+        "naive+https", "naive+quic"
+    )
 
     fun isSupportedScheme(line: String): Boolean {
         val scheme = line.substringBefore("://", "").lowercase()
@@ -71,20 +77,28 @@ internal object ProxyProfileParser {
         val uri = URI(raw.substringBefore('#'))
         val host = uri.host?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("آدرس سرور در لینک معتبر نیست")
-        val port = uri.port
+        val parsedPort = uri.port
+        val port = if (parsedPort == -1 && scheme.startsWith("naive+")) 443 else parsedPort
         require(port in 1..65535) { "پورت سرور در لینک معتبر نیست" }
         val userInfo = decode(uri.rawUserInfo.orEmpty())
         val params = query(uri.rawQuery)
         val userParts = userInfo.split(':', limit = 2)
         val security = params["security"]?.lowercase().orEmpty()
+        val isNaive = scheme.startsWith("naive+")
 
         val uuid = when (scheme) {
             "vless", "tuic" -> userParts.firstOrNull()
             else -> null
         }
+        val username = if (isNaive && userInfo.contains(':')) userParts.firstOrNull().orEmpty() else if (isNaive) "" else null
         val password = when (scheme) {
             "trojan", "hysteria2", "hy2", "anytls" -> userInfo
             "tuic" -> userParts.getOrNull(1)
+            "naive+https", "naive+quic" -> when {
+                userInfo.contains(':') -> userParts.getOrElse(1) { "" }
+                userInfo.isNotBlank() -> userInfo
+                else -> ""
+            }
             else -> null
         }
         require(
@@ -92,26 +106,35 @@ internal object ProxyProfileParser {
                 "vless" -> !uuid.isNullOrBlank()
                 "trojan", "hysteria2", "hy2", "anytls" -> !password.isNullOrBlank()
                 "tuic" -> !uuid.isNullOrBlank() && !password.isNullOrBlank()
+                "naive+https", "naive+quic" -> !host.isBlank()
                 else -> false
             }
         ) { "اطلاعات احراز هویت در لینک ناقص است" }
 
-        val tlsEnabled = when (scheme) {
-            "trojan", "hysteria2", "hy2", "tuic", "anytls" -> true
+        val tlsEnabled = when {
+            isNaive -> true
+            scheme in setOf("trojan", "hysteria2", "hy2", "tuic", "anytls") -> true
             else -> security == "tls" || security == "reality"
         }
         val obfsPassword = params["obfs-password"] ?: params["obfs_password"]
         return ProxyProfile(
-            type = if (scheme == "hy2") "hysteria2" else scheme,
+            type = when (scheme) {
+                "hy2" -> "hysteria2"
+                "naive+https", "naive+quic" -> "naive"
+                else -> scheme
+            },
             server = host,
             port = port,
             uuid = uuid,
+            username = username,
             password = password,
+            extraHeaders = if (isNaive) parseExtraHeaders(params["extra-headers"]) else emptyMap(),
+            naiveQuic = scheme == "naive+quic",
             tlsEnabled = tlsEnabled,
-            serverName = params["sni"] ?: params["servername"] ?: params["peer"] ?: host,
-            allowInsecure = params["insecure"].isTruthy() || params["allowInsecure"].isTruthy(),
-            alpn = params["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
-            fingerprint = params["fp"]?.takeIf { it.isNotBlank() && it != "unsafe" },
+            serverName = if (isNaive) host else params["sni"] ?: params["servername"] ?: params["peer"] ?: host,
+            allowInsecure = !isNaive && (params["insecure"].isTruthy() || params["allowInsecure"].isTruthy()),
+            alpn = if (isNaive) emptyList() else params["alpn"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+            fingerprint = if (isNaive) null else params["fp"]?.takeIf { it.isNotBlank() && it != "unsafe" },
             realityPublicKey = params["pbk"] ?: params["publicKey"],
             realityShortId = params["sid"] ?: params["shortId"],
             flow = params["flow"],
@@ -129,6 +152,21 @@ internal object ProxyProfileParser {
                     "پارامترهای Reality (pbk و sid) در لینک نیست"
                 }
             }
+        }
+    }
+
+    private fun parseExtraHeaders(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return raw.split(Regex("\\r?\\n")).filter { it.isNotBlank() }.associate { line ->
+            val separator = line.indexOf(':')
+            require(separator > 0) { "قالب هدر اضافهٔ Naive معتبر نیست" }
+            val name = line.substring(0, separator).trim()
+            val value = line.substring(separator + 1).trim()
+            require(name.isNotBlank() && name.none { it <= ' ' || it == ':' }) {
+                "نام هدر اضافهٔ Naive معتبر نیست"
+            }
+            require(value.none { it == '\r' || it == '\n' }) { "مقدار هدر اضافهٔ Naive معتبر نیست" }
+            name to value
         }
     }
 

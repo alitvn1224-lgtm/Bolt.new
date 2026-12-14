@@ -80,6 +80,14 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                     put("idle_session_timeout", "30s")
                     put("min_idle_session", 2)
                 }
+                "naive" -> {
+                    val naiveOutbound = NaiveOutboundConfigBuilder.build(profile)
+                    val keys = naiveOutbound.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        this.put(key, naiveOutbound.get(key))
+                    }
+                }
                 "shadowsocks" -> {
                     put("method", profile.method)
                     put("password", profile.password)
@@ -109,20 +117,24 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             if (profile.tlsEnabled) put("tls", JSONObject().apply {
                 put("enabled", true)
                 put("server_name", profile.serverName ?: profile.server)
-                if (profile.allowInsecure) put("insecure", true)
-                val alpn = profile.alpn.ifEmpty {
-                    if (profile.type == "hysteria2" || profile.type == "tuic") listOf("h3") else emptyList()
-                }
-                if (alpn.isNotEmpty()) put("alpn", org.json.JSONArray(alpn))
-                if (profile.type == "vless" && !profile.realityPublicKey.isNullOrBlank()) {
-                    put("reality", JSONObject().apply {
-                        put("enabled", true)
-                        put("public_key", profile.realityPublicKey)
-                        put("short_id", profile.realityShortId ?: "")
-                    })
-                }
-                profile.fingerprint?.let {
-                    put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
+                // Naive's sing-box TLS schema intentionally accepts only a
+                // restricted set of fields; do not emit uTLS/ALPN/insecure.
+                if (profile.type != "naive") {
+                    if (profile.allowInsecure) put("insecure", true)
+                    val alpn = profile.alpn.ifEmpty {
+                        if (profile.type == "hysteria2" || profile.type == "tuic") listOf("h3") else emptyList()
+                    }
+                    if (alpn.isNotEmpty()) put("alpn", org.json.JSONArray(alpn))
+                    if (profile.type == "vless" && !profile.realityPublicKey.isNullOrBlank()) {
+                        put("reality", JSONObject().apply {
+                            put("enabled", true)
+                            put("public_key", profile.realityPublicKey)
+                            put("short_id", profile.realityShortId ?: "")
+                        })
+                    }
+                    profile.fingerprint?.let {
+                        put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
+                    }
                 }
             })
 

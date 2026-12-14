@@ -49,6 +49,7 @@ internal object InterferenceAwareRoutePlanner {
             // SNI. Do not treat uTLS fingerprint labels as strong evidence:
             // sing-box itself warns that uTLS imitation can be fingerprinted.
             if (!profile.realityPublicKey.isNullOrBlank()) score += 45
+            if (profile.type == "naive") score += 18
             if (failedProfile != null &&
                 !profile.serverName.equals(failedProfile.serverName, ignoreCase = true)
             ) score += 12
@@ -56,6 +57,7 @@ internal object InterferenceAwareRoutePlanner {
 
         if (NetworkFailureStage.HTTP_BLOCK_PAGE in failures) {
             if (!profile.realityPublicKey.isNullOrBlank()) score += 30
+            if (profile.type == "naive") score += 35
             if (profile.type == "anytls") score += 20
             if (profile.transportType in setOf("ws", "grpc", "httpupgrade", "http")) score += 12
         } else if (NetworkFailureStage.HTTP_RESPONSE in failures) {
@@ -63,7 +65,9 @@ internal object InterferenceAwareRoutePlanner {
         }
 
         if (NetworkFailureStage.UDP_TRANSPORT in failures) {
-            if (profile.type in setOf("hysteria2", "tuic")) score -= 55
+            val usesUdpTransport = profile.type in setOf("hysteria2", "tuic") ||
+                (profile.type == "naive" && profile.naiveQuic)
+            if (usesUdpTransport) score -= 55
             else score += 35
         }
 
