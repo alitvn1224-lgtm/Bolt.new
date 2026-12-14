@@ -65,7 +65,9 @@ internal object InterferenceAwareRoutePlanner {
         }
 
         if (NetworkFailureStage.UDP_TRANSPORT in failures) {
-            if (profile.type in setOf("hysteria2", "tuic")) score -= 55
+            val usesUdpTransport = profile.type in setOf("hysteria2", "tuic") ||
+                (profile.type == "naive" && profile.naiveQuic)
+            if (usesUdpTransport) score -= 55
             else score += 35
         }
 
