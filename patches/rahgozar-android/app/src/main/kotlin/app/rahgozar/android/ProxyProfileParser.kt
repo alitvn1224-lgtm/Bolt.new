@@ -39,7 +39,7 @@ internal data class ProxyProfile(
 )
 
 internal object ProxyProfileParser {
-    private val supported = setOf("vless", "trojan", "ss", "vmess", "hysteria2", "hy2", "tuic")
+    private val supported = setOf("vless", "trojan", "ss", "vmess", "hysteria2", "hy2", "tuic", "anytls")
 
     fun isSupportedScheme(line: String): Boolean {
         val scheme = line.substringBefore("://", "").lowercase()
@@ -83,21 +83,21 @@ internal object ProxyProfileParser {
             else -> null
         }
         val password = when (scheme) {
-            "trojan", "hysteria2", "hy2" -> userInfo
+            "trojan", "hysteria2", "hy2", "anytls" -> userInfo
             "tuic" -> userParts.getOrNull(1)
             else -> null
         }
         require(
             when (scheme) {
                 "vless" -> !uuid.isNullOrBlank()
-                "trojan", "hysteria2", "hy2" -> !password.isNullOrBlank()
+                "trojan", "hysteria2", "hy2", "anytls" -> !password.isNullOrBlank()
                 "tuic" -> !uuid.isNullOrBlank() && !password.isNullOrBlank()
                 else -> false
             }
         ) { "اطلاعات احراز هویت در لینک ناقص است" }
 
         val tlsEnabled = when (scheme) {
-            "trojan", "hysteria2", "hy2", "tuic" -> true
+            "trojan", "hysteria2", "hy2", "tuic", "anytls" -> true
             else -> security == "tls" || security == "reality"
         }
         val obfsPassword = params["obfs-password"] ?: params["obfs_password"]
