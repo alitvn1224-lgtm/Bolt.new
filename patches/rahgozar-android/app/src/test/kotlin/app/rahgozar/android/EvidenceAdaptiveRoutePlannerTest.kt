@@ -72,7 +72,9 @@ class EvidenceAdaptiveRoutePlannerTest {
             nowMs = now
         )
 
-        assertTrue(ranked.first() == udp || ranked.first() == tcp || ranked.first() == otherTcp)
+        val firstFamily = if (ranked[0].startsWith("hysteria2://")) "udp" else "tcp"
+        val secondFamily = if (ranked[1].startsWith("hysteria2://")) "udp" else "tcp"
+        assertTrue(firstFamily != secondFamily)
         assertEquals(3, ranked.distinct().size)
     }
 }
