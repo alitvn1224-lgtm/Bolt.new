@@ -135,7 +135,7 @@ class MainActivity : Activity() {
             android.app.ApplicationExitInfo.REASON_ANR -> "Application not responding (ANR)"
             android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "System terminated the app for low memory"
             android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "System terminated the app for excessive resource use"
-            else -> "Abnormal process exit (\${exitInfo.reason})"
+            else -> "Abnormal process exit (" + exitInfo.reason + ")"
         }
         val trace = runCatching {
             exitInfo.traceInputStream?.use { input ->
