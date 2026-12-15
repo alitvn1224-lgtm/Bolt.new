@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private val busy = AtomicBoolean(false)
     private lateinit var webView: WebView
     private var uiReady = false
+    @Volatile private var activityDestroyed = false
     private val handler = Handler(Looper.getMainLooper())
     // Public community feeds. They are untrusted candidates, not guaranteed working VPNs.
     // Prefer multi-protocol sources so sing-box can try VLESS/Reality, VMess, Trojan,
@@ -83,6 +84,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        activityDestroyed = true
+        uiReady = false
         handler.removeCallbacks(statusTicker)
         if (::webView.isInitialized) {
             runCatching {
@@ -320,6 +323,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderState() {
+        if (activityDestroyed) return
         val label = when (state) {
             UiState.OFF -> "Not Connected"
             UiState.CONNECTING -> "Connecting..."
@@ -331,6 +335,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderInfo(extra: String? = null) {
+        if (activityDestroyed) return
         val host = selectedUri?.let { serverHost(it) } ?: "Not selected"
         val country = "Unknown"
         val duration = if (connectedAt > 0 && state == UiState.ON) {
@@ -360,6 +365,10 @@ class MainActivity : Activity() {
                 failure = error.message ?: error.javaClass.simpleName
             }
             runOnUiThread {
+                if (activityDestroyed) {
+                    busy.set(false)
+                    return@runOnUiThread
+                }
                 try {
                     serverUris = found
                     selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
@@ -490,6 +499,10 @@ class MainActivity : Activity() {
                 failure = e.message ?: "Connection error"
             } finally {
                 runOnUiThread {
+                    if (activityDestroyed) {
+                        busy.set(false)
+                        return@runOnUiThread
+                    }
                     val connectedUri = success
                     if (connectedUri != null) {
                         selectedUri = connectedUri
@@ -523,17 +536,27 @@ class MainActivity : Activity() {
         setBusy(true)
         state = UiState.DISCONNECTING
         renderState()
-        thread {
-            stopVpn()
-            val deadline = System.currentTimeMillis() + 7000
-            while (System.currentTimeMillis() < deadline && isVpnTransportActive()) Thread.sleep(250)
-            runOnUiThread {
-                state = UiState.OFF
-                connectedAt = 0L
-                renderState()
-                setBusy(false)
+        thread(name = "vpn-disconnect") {
+            var failure: String? = null
+            try {
+                stopVpn()
+                val deadline = System.currentTimeMillis() + 7000
+                while (System.currentTimeMillis() < deadline && isVpnTransportActive()) Thread.sleep(250)
+            } catch (error: Exception) {
+                failure = error.message ?: error.javaClass.simpleName
+                Log.e("RahgozarDisconnect", "VPN disconnect failed", error)
+            } finally {
+                busy.set(false)
+                if (!activityDestroyed) runOnUiThread {
+                    if (activityDestroyed) return@runOnUiThread
+                    val stillActive = isVpnTransportActive()
+                    state = if (stillActive) UiState.ON else UiState.OFF
+                    if (!stillActive) connectedAt = 0L
+                    renderState()
+                    if (failure != null) Toast.makeText(this, failure, Toast.LENGTH_LONG).show()
+                    setBusy(false)
+                }
             }
-            busy.set(false)
         }
     }
 
@@ -679,29 +702,40 @@ class MainActivity : Activity() {
         setBusy(true)
         thread(name = "vpn-speed-test") {
             var result = "Speed test failed"
+            var connection: HttpURLConnection? = null
             try {
-                val url = URL("https://speed.cloudflare.com/__down?bytes=1000000")
-                val c = url.openConnection() as HttpURLConnection
-                c.connectTimeout = 7000
-                c.readTimeout = 12000
+                val url = URL("https://speed.cloudflare.com/__down?bytes=$MAX_SPEED_TEST_BYTES")
+                connection = url.openConnection() as HttpURLConnection
+                connection.connectTimeout = 7000
+                connection.readTimeout = 12000
+                connection.instanceFollowRedirects = true
                 val start = System.nanoTime()
-                val bytes = c.inputStream.use { input ->
+                val bytes = connection.inputStream.use { input ->
                     val buffer = ByteArray(16 * 1024)
                     var total = 0L
-                    while (true) { val n = input.read(buffer); if (n < 0) break; total += n }
+                    while (total < MAX_SPEED_TEST_BYTES) {
+                        val count = input.read(buffer, 0, minOf(buffer.size.toLong(), MAX_SPEED_TEST_BYTES - total).toInt())
+                        if (count < 0) break
+                        total += count
+                    }
                     total
                 }
                 val seconds = (System.nanoTime() - start) / 1_000_000_000.0
-                c.disconnect()
                 val mbps = if (seconds > 0) bytes * 8.0 / seconds / 1_000_000.0 else 0.0
                 result = "Estimated download speed: %.2f Mbps".format(mbps)
-            } catch (e: Exception) { result = "Speed test error: ${e.message ?: "network"}" }
-            runOnUiThread {
+            } catch (e: Exception) {
+                result = "Speed test error: ${e.message ?: "network"}"
+                Log.w("RahgozarSpeedTest", "Speed test failed", e)
+            } finally {
+                connection?.disconnect()
+            }
+            busy.set(false)
+            if (!activityDestroyed) runOnUiThread {
+                if (activityDestroyed) return@runOnUiThread
                 renderInfo(result)
                 Toast.makeText(this, result, Toast.LENGTH_LONG).show()
                 setBusy(false)
             }
-            busy.set(false)
         }
     }
 
@@ -727,6 +761,7 @@ class MainActivity : Activity() {
     }
 
     private fun setBusy(value: Boolean) {
+        if (activityDestroyed) return
         if (::webView.isInitialized && uiReady) webView.evaluateJavascript("window.rahgozarSetBusy && window.rahgozarSetBusy($value)", null)
     }
 
@@ -744,6 +779,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_VPN = 1
         private const val MAX_FEED_CHARS = 1_500_000
+        private const val MAX_SPEED_TEST_BYTES = 1_000_000L
     }
 }
 
