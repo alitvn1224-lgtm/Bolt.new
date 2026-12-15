@@ -341,7 +341,25 @@ class MainActivity : Activity() {
                 }
                 window.rahgozarSetStatus = function (label) {
                   const e = document.getElementById('rgStatus');
-                  if (e) e.textContent = label;
+                  const dot = document.getElementById('statusDot');
+                  const hint = document.getElementById('hint');
+                  const orb = document.getElementById('orb');
+                  const connected = label === 'Connected';
+                  const transitioning = label === 'Connecting...' || label === 'Disconnecting...';
+                  if (e) {
+                    e.textContent = label;
+                    e.style.color = connected ? '#ff7a85' : '#eef2f6';
+                  }
+                  if (dot) {
+                    const color = connected ? '#ff7a85' : transitioning ? '#f5c46b' : '#5ff2d2';
+                    dot.style.background = color;
+                    dot.style.boxShadow = '0 0 12px ' + color;
+                  }
+                  if (hint) hint.textContent = connected ? 'Tap to Disconnect' : transitioning ? label : 'Tap to Connect';
+                  if (orb) {
+                    orb.setAttribute('aria-pressed', String(connected));
+                    orb.setAttribute('aria-label', connected ? 'Tap to disconnect' : transitioning ? label : 'Tap to connect');
+                  }
                 };
                 window.rahgozarSetInfo = function (server, country, duration, ping, extra) {
                   const put = function (id, value) { const e = document.getElementById(id); if (e) e.textContent = value; };
@@ -363,6 +381,24 @@ class MainActivity : Activity() {
                 window.rahgozarSetBusy = function (busy) {
                   buttons.forEach(function (button) { button.disabled = busy; button.style.opacity = busy ? '.55' : '1'; });
                 };
+                window.rahgozarSetAutoPreferences = function (autoSelect, autoReconnect) {
+                  const select = document.getElementById('autoServer');
+                  const reconnect = document.getElementById('autoReconnect');
+                  if (select) select.classList.toggle('on', !!autoSelect);
+                  if (reconnect) reconnect.classList.toggle('on', !!autoReconnect);
+                };
+                const applyAuto = document.getElementById('applyAuto');
+                if (applyAuto && applyAuto.dataset.rgBound !== '1') {
+                  applyAuto.dataset.rgBound = '1';
+                  applyAuto.addEventListener('click', function (event) {
+                    event.stopImmediatePropagation();
+                    const autoSelect = !!document.getElementById('autoServer')?.classList.contains('on');
+                    const autoReconnect = !!document.getElementById('autoReconnect')?.classList.contains('on');
+                    if (window.Rahgozar && typeof window.Rahgozar.saveAutoPreferences === 'function') {
+                      window.Rahgozar.saveAutoPreferences(autoSelect, autoReconnect);
+                    }
+                  }, true);
+                }
                 if (window.Rahgozar) window.Rahgozar.uiReady();
               }
               installWhenReady();
@@ -378,6 +414,7 @@ class MainActivity : Activity() {
                 renderState()
                 renderInfo()
                 setBusy(busy.get())
+                renderAutoPreferences()
             }
         }
         @JavascriptInterface fun uiLoadFailed(message: String) {
@@ -389,6 +426,26 @@ class MainActivity : Activity() {
         @JavascriptInterface fun speedTest() { runOnUiThread { runSpeedTest() } }
         @JavascriptInterface fun settings() { runOnUiThread { showSettings() } }
         @JavascriptInterface fun toggleVpn() { runOnUiThread { toggleVpn() } }
+        @JavascriptInterface fun saveAutoPreferences(autoSelect: Boolean, autoReconnect: Boolean) {
+            getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE).edit()
+                .putBoolean("auto_select_best_server", autoSelect)
+                .putBoolean("auto_reconnect", autoReconnect)
+                .apply()
+            runOnUiThread {
+                if (!activityDestroyed) Toast.makeText(this@MainActivity, "Preferences saved", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun renderAutoPreferences() {
+        if (activityDestroyed || !::webView.isInitialized || !uiReady) return
+        val prefs = getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE)
+        val autoSelect = prefs.getBoolean("auto_select_best_server", true)
+        val autoReconnect = prefs.getBoolean("auto_reconnect", false)
+        webView.evaluateJavascript(
+            "window.rahgozarSetAutoPreferences && window.rahgozarSetAutoPreferences($autoSelect,$autoReconnect)",
+            null
+        )
     }
 
     private fun renderState() {
@@ -531,12 +588,20 @@ class MainActivity : Activity() {
                 if (candidates.isEmpty()) throw IllegalStateException("Could not retrieve server list")
 
                 val measured = measureCandidates(candidates.take(100))
-                val ordered = AdaptiveConnectionPlanner.rank(
-                    candidates = candidates,
-                    tcpLatencyMs = measured.toMap(),
-                    health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
-                    selectedUri = selectedUri
-                ).take(12)
+                val autoSelectBest = getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE)
+                    .getBoolean("auto_select_best_server", true)
+                val ordered = if (autoSelectBest) {
+                    AdaptiveConnectionPlanner.rank(
+                        candidates = candidates,
+                        tcpLatencyMs = measured.toMap(),
+                        health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
+                        selectedUri = selectedUri
+                    ).take(12)
+                } else {
+                    (listOfNotNull(selectedUri) + candidates.filter { it != selectedUri })
+                        .distinct()
+                        .take(12)
+                }
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
                 for ((index, uri) in ordered.withIndex()) {
