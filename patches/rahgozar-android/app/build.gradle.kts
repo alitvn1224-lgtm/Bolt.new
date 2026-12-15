@@ -11,8 +11,8 @@ android {
         applicationId = "app.rahgozar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         // libbox publishes x86 libraries too; keep phone APKs ARM-only.
         ndk {
@@ -37,6 +37,14 @@ android {
         }
         release {
             isMinifyEnabled = false
+        }
+    }
+
+    // Compress native libbox binaries inside the APK to reduce download size.
+    // Android extracts JNI libraries during installation on supported devices.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
