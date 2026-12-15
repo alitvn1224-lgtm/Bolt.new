@@ -87,12 +87,10 @@ jobs:
           for ABI in arm64-v8a armeabi-v7a; do
             APK="$OUT/app-$ABI-debug.apk"
             unzip -Z1 "$APK" | grep -q "^lib/$ABI/"
-            if unzip -Z1 "$APK" | grep -Eq '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | grep -q .; then
-              ACTUAL_ABIS="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
-              if [ "$ACTUAL_ABIS" != "$ABI " ]; then
-                echo "Unexpected ABI set in $APK: $ACTUAL_ABIS"
-                exit 1
-              fi
+            ACTUAL_ABIS="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+            if [ "$ACTUAL_ABIS" != "$ABI " ]; then
+              echo "Unexpected ABI set in $APK: $ACTUAL_ABIS"
+              exit 1
             fi
           done
           UNIVERSAL_ENTRIES="$OUT/universal-entries.txt"
