@@ -61,6 +61,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.annotation:annotation:1.8.2")
     implementation("com.github.singbox-android:libbox:1.14.7")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
