@@ -163,8 +163,11 @@ class RahgozarVpnService : VpnService() {
                             break
                         }
                         if (!switchToFallback()) {
-                            lastStatus = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
-                            updateNotification("اتصال قطع شد")
+                            if (!monitorRunning) break
+                            val failureMessage = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
+                            stopTunnel(failureMessage)
+                            stopSelf()
+                            break
                         }
                     }
                 }
@@ -297,13 +300,13 @@ class RahgozarVpnService : VpnService() {
         else @Suppress("DEPRECATION") stopForeground(true)
     }
 
-    private fun stopTunnel() {
+    private fun stopTunnel(status: String = "متوقف") {
         monitorRunning = false
         monitor?.interrupt()
         monitor = null
         stopEngineOnly()
         fallbacks = emptyList()
-        lastStatus = "متوقف"
+        lastStatus = status
         stopForegroundCompat()
     }
 
