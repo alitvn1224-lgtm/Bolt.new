@@ -41,6 +41,9 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             debug = false
             appVersion = "4"
             appMarketingVersion = "0.4.0"
+            // Apply the Android-specific runtime stack compatibility fix
+            // recommended by current sing-box Android integrations.
+            fixAndroidStack = true
         }
         synchronized(LIBBOX_LOCK) {
             if (!libboxInitialized) {
