@@ -1,11 +1,23 @@
 package app.rahgozar.android
 
 import java.net.InetAddress
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DnsPoisoningHeuristicTest {
+    @Test
+    fun selectsOneCanaryAddressPerIpFamily() {
+        val ipv6First = InetAddress.getByName("2001:4860:4860::8888")
+        val ipv6Second = InetAddress.getByName("2606:4700:4700::1111")
+        val ipv4 = InetAddress.getByName("1.1.1.1")
+        assertEquals(
+            listOf(ipv6First, ipv4),
+            NetworkPathProbe.selectProbeAddresses(arrayOf(ipv6First, ipv6Second, ipv4))
+        )
+    }
+
     @Test
     fun detectsIranStylePrivateRangeBlockPageAddress() {
         assertTrue(NetworkPathProbe.isSuspiciousDnsAnswer(InetAddress.getByName("10.10.34.35")))
