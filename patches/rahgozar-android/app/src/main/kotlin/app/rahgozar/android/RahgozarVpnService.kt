@@ -77,6 +77,10 @@ class RahgozarVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // A new connection attempt supersedes the previous link monitor.
+        // Stop it before replacing the native engine to prevent stale fallback
+        // decisions from racing with the new user-selected server.
+        stopMonitorOnly()
         try {
             startForeground(NOTIFICATION_ID, buildNotification("در حال اتصال…"))
             synchronized(engineLock) {
@@ -300,10 +304,14 @@ class RahgozarVpnService : VpnService() {
         else @Suppress("DEPRECATION") stopForeground(true)
     }
 
-    private fun stopTunnel(status: String = "متوقف") {
+    private fun stopMonitorOnly() {
         monitorRunning = false
         monitor?.interrupt()
         monitor = null
+    }
+
+    private fun stopTunnel(status: String = "متوقف") {
+        stopMonitorOnly()
         stopEngineOnly()
         fallbacks = emptyList()
         lastStatus = status
