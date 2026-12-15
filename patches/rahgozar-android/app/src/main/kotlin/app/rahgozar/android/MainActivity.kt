@@ -490,12 +490,24 @@ class MainActivity : Activity() {
         @JavascriptInterface fun uiLoadFailed(message: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
         }
-        @JavascriptInterface fun selectServer() = dispatchBridgeAction("Select server") { showServerPicker() }
-        @JavascriptInterface fun scanServers() = dispatchBridgeAction("Server scan") { scanServers() }
-        @JavascriptInterface fun autoConnect() = dispatchBridgeAction("Auto connect") { autoConnect() }
-        @JavascriptInterface fun speedTest() = dispatchBridgeAction("Speed test") { runSpeedTest() }
-        @JavascriptInterface fun settings() = dispatchBridgeAction("Settings") { showSettings() }
-        @JavascriptInterface fun toggleVpn() = dispatchBridgeAction("VPN toggle") { toggleVpn() }
+        @JavascriptInterface fun selectServer() {
+            dispatchBridgeAction("Select server") { this@MainActivity.showServerPicker() }
+        }
+        @JavascriptInterface fun scanServers() {
+            dispatchBridgeAction("Server scan") { this@MainActivity.scanServers() }
+        }
+        @JavascriptInterface fun autoConnect() {
+            dispatchBridgeAction("Auto connect") { this@MainActivity.autoConnect() }
+        }
+        @JavascriptInterface fun speedTest() {
+            dispatchBridgeAction("Speed test") { this@MainActivity.runSpeedTest() }
+        }
+        @JavascriptInterface fun settings() {
+            dispatchBridgeAction("Settings") { this@MainActivity.showSettings() }
+        }
+        @JavascriptInterface fun toggleVpn() {
+            dispatchBridgeAction("VPN toggle") { this@MainActivity.toggleVpn() }
+        }
         @JavascriptInterface fun saveAutoPreferences(autoSelect: Boolean, autoReconnect: Boolean) {
             getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE).edit()
                 .putBoolean("auto_select_best_server", autoSelect)
