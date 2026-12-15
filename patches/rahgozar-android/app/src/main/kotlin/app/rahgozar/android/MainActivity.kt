@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -59,23 +60,23 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashDiagnostics()
         window.statusBarColor = Color.rgb(2, 7, 7)
         window.navigationBarColor = Color.rgb(0, 35, 25)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         window.decorView.systemUiVisibility = 0
-        ServerHealthStore.initialize(this)
+        runCatching { ServerHealthStore.initialize(this) }
+            .onFailure { Log.e("RahgozarStartup", "Health store initialization failed", it) }
         setContentView(buildScreen())
         renderState()
         handler.post(statusTicker)
         thread(name = "vpn-state-restore") {
-            val active = isVpnTransportActive() && probeTunnel()
+            val active = runCatching { isVpnTransportActive() && probeTunnel() }
+                .onFailure { Log.e("RahgozarStartup", "VPN state restore failed", it) }
+                .getOrDefault(false)
             runOnUiThread {
-                if (active) {
-                    state = UiState.ON
-                    connectedAt = 0L // The previous session start time is unavailable.
-                } else {
-                    state = UiState.OFF
-                }
+                state = if (active) UiState.ON else UiState.OFF
+                if (active) connectedAt = 0L // The previous session start time is unavailable.
                 renderState()
             }
         }
@@ -84,22 +85,63 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(statusTicker)
         if (::webView.isInitialized) {
-            webView.stopLoading()
-            webView.removeJavascriptInterface("Rahgozar")
-            webView.destroy()
+            runCatching {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("Rahgozar")
+                webView.destroy()
+            }.onFailure { Log.w("RahgozarWebView", "WebView cleanup failed", it) }
         }
         super.onDestroy()
     }
 
+    /**
+     * Keep the last uncaught app exception on-device so the next launch can show
+     * the real stack trace instead of leaving the user with Android's generic
+     * "app has a bug" dialog. The original Android crash handler still runs.
+     */
+    private fun installCrashDiagnostics() {
+        val prefs = getSharedPreferences("rahgozar_diagnostics", Context.MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                prefs.edit()
+                    .putString("last_uncaught", android.util.Log.getStackTraceString(error).take(12000))
+                    .putLong("last_uncaught_at", System.currentTimeMillis())
+                    .commit()
+            }
+            previous?.uncaughtException(thread, error)
+        }
+        val report = prefs.getString("last_uncaught", null)
+        if (!report.isNullOrBlank()) {
+            handler.post {
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Previous crash report")
+                        .setMessage(report)
+                        .setPositiveButton("Close") { _, _ ->
+                            prefs.edit().remove("last_uncaught").remove("last_uncaught_at").apply()
+                        }
+                        .setNegativeButton("Keep", null)
+                        .show()
+                }
+            }
+        }
+    }
+
     private val statusTicker = object : Runnable {
         override fun run() {
-            if (state == UiState.ON && !isVpnTransportActive()) {
-                state = UiState.OFF
-                connectedAt = 0L
-                renderState()
+            try {
+                if (state == UiState.ON && !isVpnTransportActive()) {
+                    state = UiState.OFF
+                    connectedAt = 0L
+                    renderState()
+                }
+                if (state == UiState.ON) renderInfo()
+            } catch (error: Throwable) {
+                Log.e("RahgozarTicker", "Status refresh failed", error)
+            } finally {
+                if (!isFinishing && !isDestroyed) handler.postDelayed(this, 1000)
             }
-            if (state == UiState.ON) renderInfo()
-            handler.postDelayed(this, 1000)
         }
     }
 
@@ -312,27 +354,49 @@ class MainActivity : Activity() {
             try {
                 found = fetchCandidates()
                 measured = measureCandidates(found.take(100))
-            } catch (e: Exception) {
-                failure = e.message ?: "Server scan failed"
+                if (found.isEmpty()) failure = "No server profiles could be downloaded. Check the internet connection and try again."
+            } catch (error: Throwable) {
+                Log.e("RahgozarScan", "Server scan failed", error)
+                failure = error.message ?: error.javaClass.simpleName
             }
             runOnUiThread {
-                serverUris = found
-                selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
-                state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
-                renderState()
-                setBusy(false)
-                when {
-                    failure != null -> renderInfo(failure)
-                    measured.isNotEmpty() -> {
-                        Toast.makeText(this, "Found ${found.size} servers; TCP responsive: ${measured.size}", Toast.LENGTH_LONG).show()
-                        showMeasuredServers(measured)
+                try {
+                    serverUris = found
+                    selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
+                    state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
+                    renderState()
+                    when {
+                        failure != null -> {
+                            renderInfo("Scan failed: $failure")
+                            AlertDialog.Builder(this)
+                                .setTitle("Server scan failed")
+                                .setMessage(failure)
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
+                        measured.isNotEmpty() -> {
+                            Toast.makeText(this, "Found ${found.size} profiles; TCP responsive: ${measured.size}", Toast.LENGTH_LONG).show()
+                            showMeasuredServers(measured)
+                        }
+                        else -> {
+                            val message = "Found ${found.size} profiles, but none responded to the TCP check."
+                            renderInfo(message)
+                            AlertDialog.Builder(this).setTitle("No responsive servers")
+                                .setMessage(message).setPositiveButton("OK", null).show()
+                        }
                     }
-                    else -> {
-                        Toast.makeText(this, "Found ${found.size} servers; no responsive server found", Toast.LENGTH_LONG).show()
-                        renderInfo("No responsive server found")
+                } catch (error: Throwable) {
+                    Log.e("RahgozarScan", "Could not display scan results", error)
+                    runCatching {
+                        AlertDialog.Builder(this)
+                            .setTitle("Scan results error")
+                            .setMessage(error.message ?: error.javaClass.simpleName)
+                            .setPositiveButton("OK", null).show()
                     }
+                } finally {
+                    setBusy(false)
+                    busy.set(false)
                 }
-                busy.set(false)
             }
         }
     }
@@ -411,7 +475,10 @@ class MainActivity : Activity() {
                         val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
                             .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(fallbacks))
-                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                        // This service is already in the foreground from ACTION_START.
+                        // Do not call startForegroundService for a bookkeeping-only action:
+                        // ACTION_SET_FALLBACKS does not create a new foreground notification.
+                        startService(intent)
                         break
                     }
                     ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
@@ -470,14 +537,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun currentNetworkContextKey(): String {
+    private fun currentNetworkContextKey(): String = runCatching {
         val manager = getSystemService(ConnectivityManager::class.java)
         val candidates = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
             .filterNot { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
         val capabilities = candidates.firstOrNull {
             it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } ?: candidates.firstOrNull()
-        return NetworkContextKey.fromCapabilities(capabilities)
+        NetworkContextKey.fromCapabilities(capabilities)
+    }.getOrElse {
+        Log.w("RahgozarNetwork", "Could not inspect current network", it)
+        "unknown"
     }
 
     private fun startVpn(uri: String) {
@@ -507,18 +577,24 @@ class MainActivity : Activity() {
         return false
     }
 
-    private fun isVpnTransportActive(): Boolean {
+    private fun isVpnTransportActive(): Boolean = runCatching {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-    }
+        val network = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }.onFailure { Log.w("RahgozarNetwork", "VPN state query failed", it) }
+        .getOrDefault(false)
 
-    private fun probeTunnel(): Boolean =
+    private fun probeTunnel(): Boolean = runCatching {
         isVpnTransportActive() && TunnelHealthProbe.verify()
+    }.onFailure { Log.w("RahgozarNetwork", "Tunnel probe failed", it) }
+        .getOrDefault(false)
 
     private fun fetchCandidates(): List<String> {
-        val executor = Executors.newFixedThreadPool(sources.size)
+        // Public subscription feeds can grow very large. Never read an unbounded
+        // response into memory: that previously allowed a scan/connect tap to
+        // exhaust the Android app process and appear as a generic app crash.
+        val executor = Executors.newFixedThreadPool(minOf(5, sources.size))
         try {
             val tasks = sources.map { source ->
                 Callable {
@@ -526,20 +602,30 @@ class MainActivity : Activity() {
                     try {
                         connection.connectTimeout = 5000
                         connection.readTimeout = 7000
+                        connection.instanceFollowRedirects = true
                         connection.requestMethod = "GET"
-                        connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.5")
+                        connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.6")
                         connection.setRequestProperty("Accept", "text/plain,*/*")
                         val code = connection.responseCode
                         if (code !in 200..299) emptyList()
                         else connection.inputStream.bufferedReader().use { reader ->
-                            ServerScanSupport.parseCandidates(reader.readText())
+                            val text = StringBuilder()
+                            val buffer = CharArray(8192)
+                            var remaining = MAX_FEED_CHARS
+                            while (remaining > 0) {
+                                val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
+                                if (count < 0) break
+                                text.append(buffer, 0, count)
+                                remaining -= count
+                            }
+                            ServerScanSupport.parseCandidates(text.toString())
                         }
                     } finally {
                         connection.disconnect()
                     }
                 }
             }
-            val results = executor.invokeAll(tasks, 9, TimeUnit.SECONDS)
+            val results = executor.invokeAll(tasks, 12, TimeUnit.SECONDS)
             val found = LinkedHashSet<String>()
             results.forEach { future ->
                 if (!future.isCancelled) runCatching { found.addAll(future.get()) }
@@ -655,7 +741,10 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    companion object { private const val REQ_VPN = 1 }
+    companion object {
+        private const val REQ_VPN = 1
+        private const val MAX_FEED_CHARS = 1_500_000
+    }
 }
 
 private class GradientBackground(context: Context) : View(context) {
