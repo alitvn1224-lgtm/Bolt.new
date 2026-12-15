@@ -148,8 +148,9 @@ internal object ProxyProfileParser {
             udpRelayMode = params["udp_relay_mode"]
         ).also {
             if (security == "reality") {
-                require(!it.realityPublicKey.isNullOrBlank() && !it.realityShortId.isNullOrBlank()) {
-                    "پارامترهای Reality (pbk و sid) در لینک نیست"
+                // Reality short_id is optional and may legally be empty.
+                require(!it.realityPublicKey.isNullOrBlank()) {
+                    "پارامتر public key مربوط به Reality (pbk) در لینک نیست"
                 }
             }
         }
