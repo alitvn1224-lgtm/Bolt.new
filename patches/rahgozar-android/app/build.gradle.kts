@@ -13,6 +13,11 @@ android {
         targetSdk = 34
         versionCode = 3
         versionName = "0.3.0"
+
+        // libbox publishes x86 libraries too; keep phone APKs ARM-only.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // Build per-ABI APKs and a Gradle-generated universal APK.
