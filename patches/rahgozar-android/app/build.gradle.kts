@@ -11,8 +11,8 @@ android {
         applicationId = "app.rahgozar"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
 
         // libbox publishes x86 libraries too; keep phone APKs ARM-only.
         ndk {
