@@ -3,8 +3,13 @@ package app.rahgozar.android
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import android.util.Log
+import java.net.Inet6Address
+import java.net.NetworkInterface
+import java.net.InterfaceAddress
 import io.nekohasekai.libbox.*
+import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import org.json.JSONObject
 import java.io.File
 
@@ -13,6 +18,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     private var commandServer: CommandServer? = null
     private var activeConfig: String? = null
     private var tun: ParcelFileDescriptor? = null
+    @Volatile private var defaultInterfaceListener: InterfaceUpdateListener? = null
 
     override fun start(service: VpnService, serverUri: String) {
         require(ProxyProfileParser.isSupportedScheme(serverUri)) { "پروتکل این لینک پشتیبانی نمی‌شود" }
@@ -221,11 +227,86 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
 
     override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
         error("connection owner lookup unavailable")
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {}
-    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {}
-    override fun getInterfaces(): NetworkInterfaceIterator = object : NetworkInterfaceIterator {
-        override fun hasNext() = false
-        override fun next(): io.nekohasekai.libbox.NetworkInterface = error("empty")
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
+        defaultInterfaceListener = listener
+        refreshDefaultInterface()
+    }
+
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
+        if (defaultInterfaceListener === listener) defaultInterfaceListener = null
+    }
+
+    /** Refresh sing-box's physical default interface without ever selecting its own TUN. */
+    fun refreshDefaultInterface() {
+        val listener = defaultInterfaceListener ?: return
+        runCatching {
+            val manager = vpn.getSystemService(android.net.ConnectivityManager::class.java)
+            val candidate = manager.allNetworks.mapNotNull { network ->
+                val capabilities = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+                if (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ||
+                    !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                ) return@mapNotNull null
+                Triple(
+                    network,
+                    capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                    !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                )
+            }.sortedByDescending { it.second }.firstOrNull()
+            if (candidate == null) {
+                listener.updateDefaultInterface("", -1, false, false)
+            } else {
+                val name = manager.getLinkProperties(candidate.first)?.interfaceName ?: return
+                val index = NetworkInterface.getByName(name)?.index ?: return
+                listener.updateDefaultInterface(name, index, candidate.third, false)
+            }
+        }.onFailure { Log.w(TAG, "Could not update sing-box default interface", it) }
+    }
+
+    override fun getInterfaces(): NetworkInterfaceIterator {
+        val manager = vpn.getSystemService(android.net.ConnectivityManager::class.java)
+        val systemInterfaces = runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        }.onFailure { Log.w(TAG, "Could not enumerate Android network interfaces", it) }
+            .getOrDefault(emptyList())
+        val interfaces = mutableListOf<LibboxNetworkInterface>()
+        for (network in manager.allNetworks) {
+            val linkProperties = manager.getLinkProperties(network) ?: continue
+            val capabilities = manager.getNetworkCapabilities(network) ?: continue
+            val name = linkProperties.interfaceName ?: continue
+            val systemInterface = systemInterfaces.find { it.name == name } ?: continue
+            val item = LibboxNetworkInterface()
+            item.name = name
+            item.index = systemInterface.index
+            runCatching { item.mtu = systemInterface.mtu }
+                .onFailure { Log.w(TAG, "Could not read MTU for $name", it) }
+            item.addresses = LibboxStringArray(
+                systemInterface.interfaceAddresses.map { it.toPrefix() }.iterator()
+            )
+            item.dnsServer = LibboxStringArray(
+                linkProperties.dnsServers.mapNotNull { it.hostAddress }.iterator()
+            )
+            item.type = when {
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                else -> Libbox.InterfaceTypeOther
+            }
+            var flags = 0
+            if (capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                flags = OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+            }
+            if (systemInterface.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
+            if (systemInterface.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
+            if (runCatching { systemInterface.supportsMulticast() }.getOrDefault(false)) {
+                flags = flags or OsConstants.IFF_MULTICAST
+            }
+            item.flags = flags
+            item.metered = !capabilities.hasCapability(
+                android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+            )
+            interfaces.add(item)
+        }
+        return LibboxNetworkInterfaceIterator(interfaces.iterator())
     }
     override fun underNetworkExtension() = false
     override fun includeAllNetworks() = false
@@ -266,6 +347,27 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         private val LIBBOX_LOCK = Any()
         @Volatile private var libboxInitialized = false
     }
+}
+
+private class LibboxNetworkInterfaceIterator(
+    private val iterator: Iterator<LibboxNetworkInterface>
+) : NetworkInterfaceIterator {
+    override fun hasNext(): Boolean = iterator.hasNext()
+    override fun next(): LibboxNetworkInterface = iterator.next()
+}
+
+private class LibboxStringArray(
+    private val iterator: Iterator<String>
+) : StringIterator {
+    override fun len(): Int = 0
+    override fun hasNext(): Boolean = iterator.hasNext()
+    override fun next(): String = iterator.next()
+}
+
+private fun InterfaceAddress.toPrefix(): String = if (address is Inet6Address) {
+    "${Inet6Address.getByAddress(address.address).hostAddress}/$networkPrefixLength"
+} else {
+    "${address.hostAddress}/$networkPrefixLength"
 }
 
 private fun io.nekohasekai.libbox.RoutePrefix.toIpPrefix(): android.net.IpPrefix =
