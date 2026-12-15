@@ -730,7 +730,8 @@ class MainActivity : Activity() {
         while (System.currentTimeMillis() < end) {
             val remainingMs = (end - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_500L).toInt()
             if (isVpnTransportActive() && TunnelHealthProbe.verify(remainingMs)) return true
-            if (RahgozarVpnService.lastStatus.startsWith("Connection error") ||\n                RahgozarVpnService.lastStatus.startsWith("خطای اتصال:")) return false
+            if (RahgozarVpnService.lastStatus.startsWith("Connection error") ||
+                RahgozarVpnService.lastStatus.startsWith("خطای اتصال:")) return false
             Thread.sleep(500)
         }
         return false
