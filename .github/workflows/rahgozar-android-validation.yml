@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-device-smoke:
-    runs-on: ubuntu-24.04-arm
+  build-and-unit-validation:
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -71,12 +71,11 @@ jobs:
           unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -q '^lib/armeabi-v7a/'
           echo "APK files and ABI contents verified."
 
-      - name: Upload APK candidates
+      - name: Upload APK candidates for device smoke test
         uses: actions/upload-artifact@v4
         with:
-          name: rahgozar-validated-apk-candidates
-          path: |
-            rahgozar-android/app/build/outputs/apk/debug/*.apk
+          name: rahgozar-apk-for-smoke-test
+          path: rahgozar-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -92,6 +91,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  arm64-emulator-smoke:
+    needs: build-and-unit-validation
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download APK candidates
+        uses: actions/download-artifact@v4
+        with:
+          name: rahgozar-apk-for-smoke-test
+          path: apk
+
       - name: ARM64 Android emulator startup smoke test
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -103,7 +116,8 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="rahgozar-android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
+            APK="apk/app-arm64-v8a-debug.apk"
+            test -s "$APK"
             adb install -r "$APK"
             adb shell pm clear app.rahgozar
             adb logcat -c
