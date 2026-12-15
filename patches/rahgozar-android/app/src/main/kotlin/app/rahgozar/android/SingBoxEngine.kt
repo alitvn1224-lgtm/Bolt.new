@@ -39,8 +39,8 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             tempPath = temp.absolutePath
             logMaxLines = 1000
             debug = false
-            appVersion = "4"
-            appMarketingVersion = "0.4.0"
+            appVersion = "5"
+            appMarketingVersion = "0.4.1"
             // Apply the Android-specific runtime stack compatibility fix
             // recommended by current sing-box Android integrations.
             fixAndroidStack = true
