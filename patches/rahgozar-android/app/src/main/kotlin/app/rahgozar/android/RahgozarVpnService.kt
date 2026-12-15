@@ -130,14 +130,14 @@ class RahgozarVpnService : VpnService() {
             var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning && generation == monitorGeneration.get()) {
                 val deadline = System.currentTimeMillis() + intervalMs
-                while (monitorRunning && generation == monitorGeneration &&
+                while (monitorRunning && generation == monitorGeneration.get() &&
                     !networkChanged.get() && System.currentTimeMillis() < deadline
                 ) {
                     try { Thread.sleep(500L) } catch (_: InterruptedException) {
                         if (!monitorRunning || generation != monitorGeneration.get()) break
                     }
                 }
-                if (!monitorRunning || generation != monitorGeneration) break
+                if (!monitorRunning || generation != monitorGeneration.get()) break
                 networkChanged.set(false)
                 val currentContext = currentNetworkContextKey()
                 if (currentContext != lastNetworkContext) {
@@ -151,7 +151,7 @@ class RahgozarVpnService : VpnService() {
                     lastStatus = "تغییر نوع شبکه شناسایی شد؛ مسیرهای جایگزین دوباره رتبه‌بندی شدند"
                 }
                 val tunnelHealthy = probeTunnel()
-                if (!monitorRunning || generation != monitorGeneration) break
+                if (!monitorRunning || generation != monitorGeneration.get()) break
                 if (tunnelHealthy) {
                     failures = 0
                     intervalMs = 30_000L
@@ -178,7 +178,7 @@ class RahgozarVpnService : VpnService() {
                             break
                         }
                         if (!switchToFallback(generation)) {
-                            if (!monitorRunning || generation != monitorGeneration) break
+                            if (!monitorRunning || generation != monitorGeneration.get()) break
                             val failureMessage = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
                             stopTunnelFromMonitor(generation, failureMessage)
                             break
@@ -194,7 +194,7 @@ class RahgozarVpnService : VpnService() {
         // Diagnose the access network outside the VPN tunnel. This separates
         // filtering on the carrier/Wi-Fi path from a proxy-only failure.
         val underlayDiagnosis = diagnoseUnderlyingNetwork()
-        if (!monitorRunning || generation != monitorGeneration) return false
+        if (!monitorRunning || generation != monitorGeneration.get()) return false
         if (underlayDiagnosis != null &&
             underlayDiagnosis.measurementCoverage >= 0.4 &&
             underlayDiagnosis.failures.isNotEmpty()
@@ -214,14 +214,14 @@ class RahgozarVpnService : VpnService() {
             ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
             ServerHealthStore.persist(this)
         }
-        while (monitorRunning && generation == monitorGeneration && fallbacks.isNotEmpty()) {
+        while (monitorRunning && generation == monitorGeneration.get() && fallbacks.isNotEmpty()) {
             val next = fallbacks.first()
             fallbacks = fallbacks.drop(1)
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
             try {
                 val started = synchronized(engineLock) {
-                    if (!monitorRunning || generation != monitorGeneration) false else {
+                    if (!monitorRunning || generation != monitorGeneration.get()) false else {
                         stopEngineOnly()
                         val replacement = SingBoxEngine(this)
                         engine = replacement
@@ -239,7 +239,7 @@ class RahgozarVpnService : VpnService() {
                     jitterUnit = ((next.hashCode().toLong() and 0x7fffffffL) % 1000L) / 1000.0
                 ))
                 val healthy = probeTunnel()
-                if (!monitorRunning || generation != monitorGeneration) return false
+                if (!monitorRunning || generation != monitorGeneration.get()) return false
                 if (healthy) {
                     ServerHealthRegistry.ledger.recordSuccess(next, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this)
@@ -250,12 +250,12 @@ class RahgozarVpnService : VpnService() {
                 ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
             } catch (e: Exception) {
-                if (!monitorRunning || generation != monitorGeneration) return false
+                if (!monitorRunning || generation != monitorGeneration.get()) return false
                 ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
                 Log.w(TAG, "Fallback failed", e)
             }
-            if (!monitorRunning || generation != monitorGeneration) return false
+            if (!monitorRunning || generation != monitorGeneration.get()) return false
             stopEngineOnly()
         }
         return false
