@@ -14,12 +14,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class RahgozarVpnService : VpnService() {
     @Volatile private var engine: SingBoxEngine? = null
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
-    @Volatile private var monitorGeneration = 0L
+    private val monitorGeneration = AtomicLong(0L)
     @Volatile private var activeUri: String? = null
     @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     private var monitor: Thread? = null
@@ -84,8 +85,8 @@ class RahgozarVpnService : VpnService() {
         // decisions from racing with the new user-selected server.
         stopMonitorOnly()
         try {
-            startForeground(NOTIFICATION_ID, buildNotification("در حال اتصال…"))
             synchronized(engineLock) {
+                startForeground(NOTIFICATION_ID, buildNotification("در حال اتصال…"))
                 stopEngineOnly()
                 val instance = SingBoxEngine(this)
                 engine = instance
@@ -121,19 +122,19 @@ class RahgozarVpnService : VpnService() {
 
     private fun startMonitor() {
         if (monitorRunning) return
-        val generation = ++monitorGeneration
+        val generation = monitorGeneration.incrementAndGet()
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
             var intervalMs = 30_000L
             var lastNetworkContext = currentNetworkContextKey()
-            while (monitorRunning && generation == monitorGeneration) {
+            while (monitorRunning && generation == monitorGeneration.get()) {
                 val deadline = System.currentTimeMillis() + intervalMs
                 while (monitorRunning && generation == monitorGeneration &&
                     !networkChanged.get() && System.currentTimeMillis() < deadline
                 ) {
                     try { Thread.sleep(500L) } catch (_: InterruptedException) {
-                        if (!monitorRunning || generation != monitorGeneration) break
+                        if (!monitorRunning || generation != monitorGeneration.get()) break
                     }
                 }
                 if (!monitorRunning || generation != monitorGeneration) break
@@ -170,15 +171,16 @@ class RahgozarVpnService : VpnService() {
                         if (!autoReconnectEnabled()) {
                             lastStatus = "اتصال قطع شد؛ اتصال مجدد خودکار غیرفعال است"
                             updateNotification("اتصال قطع شد")
-                            stopTunnel()
-                            stopSelf()
+                            stopTunnelFromMonitor(
+                                generation,
+                                "اتصال قطع شد؛ اتصال مجدد خودکار غیرفعال است"
+                            )
                             break
                         }
                         if (!switchToFallback(generation)) {
                             if (!monitorRunning || generation != monitorGeneration) break
                             val failureMessage = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
-                            stopTunnel(failureMessage)
-                            stopSelf()
+                            stopTunnelFromMonitor(generation, failureMessage)
                             break
                         }
                     }
@@ -318,10 +320,32 @@ class RahgozarVpnService : VpnService() {
     }
 
     private fun stopMonitorOnly() {
-        monitorGeneration++
+        monitorGeneration.incrementAndGet()
         monitorRunning = false
         monitor?.interrupt()
         monitor = null
+    }
+
+    /**
+     * A health-monitor thread may finish just as the user starts a new
+     * connection. Recheck its generation while holding the same lock used by
+     * engine startup, so a stale monitor can never stop the replacement.
+     * Keep the service instance alive; the next user connect can reuse it.
+     */
+    private fun stopTunnelFromMonitor(generation: Long, status: String) {
+        synchronized(engineLock) {
+            if (!monitorRunning || generation != monitorGeneration.get()) return
+            monitorGeneration.incrementAndGet()
+            monitorRunning = false
+            monitor = null
+            runCatching { engine?.stop() }
+                .onFailure { Log.w(TAG, "Could not stop failed tunnel cleanly", it) }
+            engine = null
+            activeUri = null
+            fallbacks = emptyList()
+            lastStatus = status
+            stopForegroundCompat()
+        }
     }
 
     private fun stopTunnel(status: String = "متوقف") {
