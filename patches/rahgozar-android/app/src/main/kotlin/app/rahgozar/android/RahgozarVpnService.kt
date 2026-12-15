@@ -32,7 +32,8 @@ class RahgozarVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
-        ServerHealthStore.initialize(this)
+        runCatching { ServerHealthStore.initialize(this) }
+            .onFailure { Log.e(TAG, "Health store initialization failed; continuing without persisted history", it) }
         connectivityManager = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
