@@ -129,12 +129,14 @@ class RahgozarVpnService : VpnService() {
             var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning && generation == monitorGeneration) {
                 val deadline = System.currentTimeMillis() + intervalMs
-                while (monitorRunning && !networkChanged.get() && System.currentTimeMillis() < deadline) {
+                while (monitorRunning && generation == monitorGeneration &&
+                    !networkChanged.get() && System.currentTimeMillis() < deadline
+                ) {
                     try { Thread.sleep(500L) } catch (_: InterruptedException) {
-                        if (!monitorRunning) break
+                        if (!monitorRunning || generation != monitorGeneration) break
                     }
                 }
-                if (!monitorRunning) break
+                if (!monitorRunning || generation != monitorGeneration) break
                 networkChanged.set(false)
                 val currentContext = currentNetworkContextKey()
                 if (currentContext != lastNetworkContext) {
@@ -246,10 +248,12 @@ class RahgozarVpnService : VpnService() {
                 ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
             } catch (e: Exception) {
+                if (!monitorRunning || generation != monitorGeneration) return false
                 ServerHealthRegistry.ledger.recordFailure(next, networkContext = currentNetworkContextKey())
                 ServerHealthStore.persist(this)
                 Log.w(TAG, "Fallback failed", e)
             }
+            if (!monitorRunning || generation != monitorGeneration) return false
             stopEngineOnly()
         }
         return false
