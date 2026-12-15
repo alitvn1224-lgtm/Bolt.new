@@ -19,6 +19,7 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var engine: SingBoxEngine? = null
     @Volatile private var fallbacks: List<String> = emptyList()
     @Volatile private var monitorRunning = false
+    @Volatile private var monitorGeneration = 0L
     @Volatile private var activeUri: String? = null
     @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     private var monitor: Thread? = null
@@ -120,12 +121,13 @@ class RahgozarVpnService : VpnService() {
 
     private fun startMonitor() {
         if (monitorRunning) return
+        val generation = ++monitorGeneration
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
             var intervalMs = 30_000L
             var lastNetworkContext = currentNetworkContextKey()
-            while (monitorRunning) {
+            while (monitorRunning && generation == monitorGeneration) {
                 val deadline = System.currentTimeMillis() + intervalMs
                 while (monitorRunning && !networkChanged.get() && System.currentTimeMillis() < deadline) {
                     try { Thread.sleep(500L) } catch (_: InterruptedException) {
@@ -146,7 +148,7 @@ class RahgozarVpnService : VpnService() {
                     lastStatus = "تغییر نوع شبکه شناسایی شد؛ مسیرهای جایگزین دوباره رتبه‌بندی شدند"
                 }
                 val tunnelHealthy = probeTunnel()
-                if (!monitorRunning) break
+                if (!monitorRunning || generation != monitorGeneration) break
                 if (tunnelHealthy) {
                     failures = 0
                     intervalMs = 30_000L
@@ -170,8 +172,8 @@ class RahgozarVpnService : VpnService() {
                             stopSelf()
                             break
                         }
-                        if (!switchToFallback()) {
-                            if (!monitorRunning) break
+                        if (!switchToFallback(generation)) {
+                            if (!monitorRunning || generation != monitorGeneration) break
                             val failureMessage = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
                             stopTunnel(failureMessage)
                             stopSelf()
@@ -183,11 +185,12 @@ class RahgozarVpnService : VpnService() {
         }
     }
 
-    private fun switchToFallback(): Boolean {
+    private fun switchToFallback(generation: Long): Boolean {
         val failedUri = activeUri
         // Diagnose the access network outside the VPN tunnel. This separates
         // filtering on the carrier/Wi-Fi path from a proxy-only failure.
         val underlayDiagnosis = diagnoseUnderlyingNetwork()
+        if (!monitorRunning || generation != monitorGeneration) return false
         if (underlayDiagnosis != null &&
             underlayDiagnosis.measurementCoverage >= 0.4 &&
             underlayDiagnosis.failures.isNotEmpty()
@@ -207,14 +210,14 @@ class RahgozarVpnService : VpnService() {
             ServerHealthRegistry.ledger.recordFailure(it, networkContext = currentNetworkContextKey())
             ServerHealthStore.persist(this)
         }
-        while (monitorRunning && fallbacks.isNotEmpty()) {
+        while (monitorRunning && generation == monitorGeneration && fallbacks.isNotEmpty()) {
             val next = fallbacks.first()
             fallbacks = fallbacks.drop(1)
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
             try {
                 val started = synchronized(engineLock) {
-                    if (!monitorRunning) false else {
+                    if (!monitorRunning || generation != monitorGeneration) false else {
                         stopEngineOnly()
                         val replacement = SingBoxEngine(this)
                         engine = replacement
@@ -231,7 +234,9 @@ class RahgozarVpnService : VpnService() {
                     jitterRatio = 0.10,
                     jitterUnit = ((next.hashCode().toLong() and 0x7fffffffL) % 1000L) / 1000.0
                 ))
-                if (probeTunnel()) {
+                val healthy = probeTunnel()
+                if (!monitorRunning || generation != monitorGeneration) return false
+                if (healthy) {
                     ServerHealthRegistry.ledger.recordSuccess(next, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this)
                     lastStatus = "به سرور جایگزین متصل شد"
@@ -309,6 +314,7 @@ class RahgozarVpnService : VpnService() {
     }
 
     private fun stopMonitorOnly() {
+        monitorGeneration++
         monitorRunning = false
         monitor?.interrupt()
         monitor = null
