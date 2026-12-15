@@ -70,7 +70,7 @@ jobs:
 
       - name: Build, test and assemble all APK variants
         working-directory: rahgozar-android
-        run: ./gradlew --no-daemon clean compileDebugKotlin testDebugUnitTest assembleDebug --stacktrace
+        run: ./gradlew --no-daemon clean lintDebug compileDebugKotlin testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify ARM64, ARMv7 and universal APKs
         working-directory: rahgozar-android
@@ -130,6 +130,17 @@ jobs:
         with:
           name: rahgozar-jvm-test-reports
           path: rahgozar-android/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Android lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-android-lint-report
+          path: |
+            rahgozar-android/app/build/reports/lint-results-debug.html
+            rahgozar-android/app/build/reports/lint-results-debug.xml
           if-no-files-found: warn
           retention-days: 14
 
