@@ -35,16 +35,17 @@ class RahgozarVpnService : VpnService() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 networkChanged.set(true)
+                engine?.refreshDefaultInterface()
             }
 
             override fun onLost(network: Network) {
                 networkChanged.set(true)
+                engine?.refreshDefaultInterface()
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                    networkChanged.set(true)
-                }
+                networkChanged.set(true)
+                engine?.refreshDefaultInterface()
             }
         }
         runCatching { connectivityManager?.registerDefaultNetworkCallback(callback) }
