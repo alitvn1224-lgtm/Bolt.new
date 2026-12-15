@@ -764,7 +764,7 @@ class MainActivity : Activity() {
                         connection.readTimeout = 7000
                         connection.instanceFollowRedirects = true
                         connection.requestMethod = "GET"
-                        connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.6")
+                        connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.4.1")
                         connection.setRequestProperty("Accept", "text/plain,*/*")
                         val code = connection.responseCode
                         if (code !in 200..299) emptyList()
