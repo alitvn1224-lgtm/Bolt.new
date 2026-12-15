@@ -39,8 +39,8 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             tempPath = temp.absolutePath
             logMaxLines = 1000
             debug = false
-            appVersion = "2"
-            appMarketingVersion = "0.2.0"
+            appVersion = "4"
+            appMarketingVersion = "0.4.0"
         }
         synchronized(LIBBOX_LOCK) {
             if (!libboxInitialized) {
@@ -198,26 +198,61 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun openTun(options: TunOptions): Int {
         val builder = vpn.Builder().setSession("Rahgozar").setMtu(options.mtu)
         val v4 = options.inet4Address
-        while (v4.hasNext()) { val a = v4.next(); builder.addAddress(a.address(), a.prefix()) }
+        var hasV4Address = false
+        while (v4.hasNext()) {
+            val a = v4.next()
+            builder.addAddress(a.address(), a.prefix())
+            hasV4Address = true
+        }
         val v6 = options.inet6Address
-        while (v6.hasNext()) { val a = v6.next(); builder.addAddress(a.address(), a.prefix()) }
+        var hasV6Address = false
+        while (v6.hasNext()) {
+            val a = v6.next()
+            builder.addAddress(a.address(), a.prefix())
+            hasV6Address = true
+        }
         if (options.autoRoute) {
             val dns = options.dnsServerAddress
             if (options.dnsMode.value != Libbox.DNSModeDisabled) while (dns.hasNext()) builder.addDnsServer(dns.next())
             if (Build.VERSION.SDK_INT >= 33) {
                 val r4 = options.inet4RouteAddress
-                while (r4.hasNext()) builder.addRoute(r4.next().toIpPrefix())
+                var hasV4Route = false
+                while (r4.hasNext()) {
+                    builder.addRoute(r4.next().toIpPrefix())
+                    hasV4Route = true
+                }
+                if (!hasV4Route && hasV4Address) builder.addRoute("0.0.0.0", 0)
+
                 val r6 = options.inet6RouteAddress
-                while (r6.hasNext()) builder.addRoute(r6.next().toIpPrefix())
+                var hasV6Route = false
+                while (r6.hasNext()) {
+                    builder.addRoute(r6.next().toIpPrefix())
+                    hasV6Route = true
+                }
+                if (!hasV6Route && hasV6Address) builder.addRoute("::", 0)
+
                 val x4 = options.inet4RouteExcludeAddress
                 while (x4.hasNext()) builder.excludeRoute(x4.next().toIpPrefix())
                 val x6 = options.inet6RouteExcludeAddress
                 while (x6.hasNext()) builder.excludeRoute(x6.next().toIpPrefix())
             } else {
                 val r4 = options.inet4RouteRange
-                while (r4.hasNext()) { val a = r4.next(); builder.addRoute(a.address(), a.prefix()) }
+                var hasV4Route = false
+                while (r4.hasNext()) {
+                    val a = r4.next()
+                    builder.addRoute(a.address(), a.prefix())
+                    hasV4Route = true
+                }
+                if (!hasV4Route && hasV4Address) builder.addRoute("0.0.0.0", 0)
+
                 val r6 = options.inet6RouteRange
-                while (r6.hasNext()) { val a = r6.next(); builder.addRoute(a.address(), a.prefix()) }
+                var hasV6Route = false
+                while (r6.hasNext()) {
+                    val a = r6.next()
+                    builder.addRoute(a.address(), a.prefix())
+                    hasV6Route = true
+                }
+                if (!hasV6Route && hasV6Address) builder.addRoute("::", 0)
             }
         }
         val pfd = builder.establish() ?: error("Android نتوانست رابط VPN را بسازد")
@@ -255,8 +290,16 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             if (candidate == null) {
                 listener.updateDefaultInterface("", -1, false, false)
             } else {
-                val name = manager.getLinkProperties(candidate.first)?.interfaceName ?: return
-                val index = NetworkInterface.getByName(name)?.index ?: return
+                val name = manager.getLinkProperties(candidate.first)?.interfaceName
+                if (name.isNullOrBlank()) {
+                    listener.updateDefaultInterface("", -1, false, false)
+                    return
+                }
+                val index = NetworkInterface.getByName(name)?.index
+                if (index == null) {
+                    listener.updateDefaultInterface("", -1, false, false)
+                    return
+                }
                 listener.updateDefaultInterface(name, index, candidate.third, false)
             }
         }.onFailure { Log.w(TAG, "Could not update sing-box default interface", it) }
