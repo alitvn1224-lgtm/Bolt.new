@@ -84,14 +84,25 @@ jobs:
             "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
             sha256sum "$APK"
           done
-          unzip -Z1 "$OUT/app-arm64-v8a-debug.apk" | grep -q '^lib/arm64-v8a/'
-          unzip -Z1 "$OUT/app-arm64-v8a-debug.apk" | grep -qv '^lib/armeabi-v7a/'
-          unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -q '^lib/armeabi-v7a/'
-          unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -qv '^lib/arm64-v8a/'
+          for ABI in arm64-v8a armeabi-v7a; do
+            APK="$OUT/app-$ABI-debug.apk"
+            unzip -Z1 "$APK" | grep -q "^lib/$ABI/"
+            if unzip -Z1 "$APK" | grep -Eq '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | grep -q .; then
+              ACTUAL_ABIS="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+              if [ "$ACTUAL_ABIS" != "$ABI " ]; then
+                echo "Unexpected ABI set in $APK: $ACTUAL_ABIS"
+                exit 1
+              fi
+            fi
+          done
           UNIVERSAL_ENTRIES="$OUT/universal-entries.txt"
           unzip -Z1 "$OUT/app-universal-debug.apk" > "$UNIVERSAL_ENTRIES"
           grep -q '^lib/arm64-v8a/' "$UNIVERSAL_ENTRIES"
           grep -q '^lib/armeabi-v7a/' "$UNIVERSAL_ENTRIES"
+          if grep -Eq '^lib/(x86|x86_64)/' "$UNIVERSAL_ENTRIES"; then
+            echo "Universal phone APK unexpectedly contains x86 libraries"
+            exit 1
+          fi
           echo "All APK variants are signed, package metadata is valid, and ABI contents are correct."
 
       - name: Summarize JVM unit-test results
