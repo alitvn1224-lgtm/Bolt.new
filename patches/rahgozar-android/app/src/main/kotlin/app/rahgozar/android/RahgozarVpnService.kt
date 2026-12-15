@@ -23,6 +23,8 @@ class RahgozarVpnService : VpnService() {
     @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     private var monitor: Thread? = null
     private val networkChanged = AtomicBoolean(false)
+    // libbox/CommandServer lifecycle is native and must never start/stop concurrently.
+    private val engineLock = Any()
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -77,11 +79,13 @@ class RahgozarVpnService : VpnService() {
         }
         try {
             startForeground(NOTIFICATION_ID, buildNotification("در حال اتصال…"))
-            stopEngineOnly()
-            val instance = SingBoxEngine(this)
-            engine = instance
-            activeUri = uri
-            instance.start(this, uri)
+            synchronized(engineLock) {
+                stopEngineOnly()
+                val instance = SingBoxEngine(this)
+                engine = instance
+                activeUri = uri
+                instance.start(this, uri)
+            }
             lastStatus = "موتور sing-box اجرا شد؛ در حال بررسی تونل"
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
@@ -187,12 +191,18 @@ class RahgozarVpnService : VpnService() {
             fallbacks = fallbacks.drop(1)
             lastStatus = "تلاش برای اتصال به سرور جایگزین…"
             updateNotification("در حال تغییر سرور")
-            stopEngineOnly()
             try {
-                val replacement = SingBoxEngine(this)
-                engine = replacement
-                activeUri = next
-                replacement.start(this, next)
+                val started = synchronized(engineLock) {
+                    if (!monitorRunning) false else {
+                        stopEngineOnly()
+                        val replacement = SingBoxEngine(this)
+                        engine = replacement
+                        activeUri = next
+                        replacement.start(this, next)
+                        true
+                    }
+                }
+                if (!started) return false
                 Thread.sleep(RetryBackoff.delayMs(
                     attempt = 0,
                     baseDelayMs = 2_000L,
@@ -265,8 +275,9 @@ class RahgozarVpnService : VpnService() {
             .setSmallIcon(android.R.drawable.stat_sys_warning).build()
     }
 
-    private fun stopEngineOnly() {
+    private fun stopEngineOnly() = synchronized(engineLock) {
         runCatching { engine?.stop() }
+            .onFailure { Log.w(TAG, "Could not stop sing-box engine cleanly", it) }
         engine = null
         activeUri = null
     }
