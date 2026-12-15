@@ -38,17 +38,20 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
       - name: Prepare project from baseline and approved patch files
         run: |
           set -euo pipefail
           unzip -q rahgozar-android.zip
           cp -R patches/rahgozar-android/. rahgozar-android/
           cd rahgozar-android
+          gradle wrapper --gradle-version 8.7
           chmod +x gradlew
-          printf "android.useAndroidX=true\n" >> gradle.properties
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+          printf "android.useAndroidX=true\\n" >> gradle.properties
 
       - name: Run lint, Kotlin compilation, unit tests and APK build
         working-directory: rahgozar-android
