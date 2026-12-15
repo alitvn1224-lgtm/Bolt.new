@@ -392,8 +392,10 @@ class MainActivity : Activity() {
                   applyAuto.dataset.rgBound = '1';
                   applyAuto.addEventListener('click', function (event) {
                     event.stopImmediatePropagation();
-                    const autoSelect = !!document.getElementById('autoServer')?.classList.contains('on');
-                    const autoReconnect = !!document.getElementById('autoReconnect')?.classList.contains('on');
+                    const selectButton = document.getElementById('autoServer');
+                    const reconnectButton = document.getElementById('autoReconnect');
+                    const autoSelect = !!(selectButton && selectButton.classList.contains('on'));
+                    const autoReconnect = !!(reconnectButton && reconnectButton.classList.contains('on'));
                     if (window.Rahgozar && typeof window.Rahgozar.saveAutoPreferences === 'function') {
                       window.Rahgozar.saveAutoPreferences(autoSelect, autoReconnect);
                     }
