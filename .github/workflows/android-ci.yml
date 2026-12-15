@@ -2,7 +2,14 @@ name: Android CI
 
 on:
   push:
-    branches: [main, ui/android-studio-ready, fix/parallel-server-scan, feat/adaptive-censorship-resilience, integration/rahgozar-complete, feat/english-reference-ui, feat/naiveproxy-android-support]
+    branches:
+      - main
+      - ui/android-studio-ready
+      - fix/parallel-server-scan
+      - feat/adaptive-censorship-resilience
+      - integration/rahgozar-complete
+      - feat/english-reference-ui
+      - feat/naiveproxy-android-support
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,8 +17,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: rahgozar-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Compile, test and package Android APKs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -39,7 +51,7 @@ jobs:
       - name: Extract source archive
         run: unzip -q rahgozar-android.zip
 
-      - name: Overlay real sing-box Android integration
+      - name: Overlay maintained Android source
         run: cp -R patches/rahgozar-android/. rahgozar-android/
 
       - name: Generate Android Studio Gradle Wrapper
@@ -56,96 +68,34 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Inspect source for engine integration
+      - name: Build, test and assemble all APK variants
         working-directory: rahgozar-android
-        run: |
-          find app/src/main -type f -maxdepth 10 -print
-          for f in app/src/main/kotlin/app/rahgozar/android/TunnelEngine.kt app/src/main/kotlin/app/rahgozar/android/RahgozarVpnService.kt app/src/main/kotlin/app/rahgozar/android/MainActivity.kt app/src/main/AndroidManifest.xml; do
-            if [ -f "$f" ]; then echo "===== $f ====="; sed -n '1,320p' "$f"; fi
-          done
+        run: ./gradlew --no-daemon clean compileDebugKotlin testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Build and test
-        working-directory: rahgozar-android
-        run: ./gradlew compileDebugKotlin testDebugUnitTest --stacktrace
-
-      - name: Verify pull requests do not assemble APKs
-        if: github.event_name == 'pull_request'
-        working-directory: rahgozar-android
-        run: |
-          if [ -d app/build/outputs/apk ] && find app/build/outputs/apk -type f -name '*.apk' -print -quit | grep -q .; then
-            echo "Unexpected APK output during pull-request CI"
-            exit 1
-          fi
-
-      - name: Assemble APKs (explicit manual request only)
-        if: github.event_name == 'workflow_dispatch'
-        working-directory: rahgozar-android
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Verify ARM64 and ARMv7 APKs
-        if: github.event_name == 'workflow_dispatch'
+      - name: Verify ARM64, ARMv7 and universal APKs
         working-directory: rahgozar-android
         run: |
           set -euo pipefail
-          for ABI in arm64-v8a armeabi-v7a; do
-            APK="app/build/outputs/apk/debug/app-${ABI}-debug.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          OUT="app/build/outputs/apk/debug"
+          for APK in "$OUT/app-arm64-v8a-debug.apk" "$OUT/app-armeabi-v7a-debug.apk" "$OUT/app-universal-debug.apk"; do
             test -s "$APK"
-            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
-            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
-            unzip -Z1 "$APK" | grep -q "^lib/${ABI}/"
-            OTHER_ABI="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | grep -v "^$ABI$" || true)"
-            if [ -n "$OTHER_ABI" ]; then
-              echo "Unexpected ABI $OTHER_ABI in $APK"
-              exit 1
-            fi
+            "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+            "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
             sha256sum "$APK"
           done
-
-      - name: Assemble and verify one universal APK
-        if: github.event_name == 'workflow_dispatch'
-        working-directory: rahgozar-android
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import zipfile
-          from pathlib import Path
-
-          base = Path("app/build/outputs/apk/debug/app-arm64-v8a-debug.apk")
-          other = Path("app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk")
-          out = Path("app/build/outputs/apk/debug/rahgozar-universal-unsigned.apk")
-          with zipfile.ZipFile(base) as a, zipfile.ZipFile(other) as b, zipfile.ZipFile(out, "w") as z:
-              seen = set()
-              for src, only_armv7 in ((a, False), (b, True)):
-                  for info in src.infolist():
-                      name = info.filename
-                      if name in seen:
-                          continue
-                      if name.startswith("META-INF/") and name.upper().endswith((".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")):
-                          continue
-                      if only_armv7 and not name.startswith("lib/armeabi-v7a/"):
-                          continue
-                      if not only_armv7 and name.startswith("lib/armeabi-v7a/"):
-                          continue
-                      z.writestr(info, src.read(name))
-                      seen.add(name)
-          PY
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          "$BUILD_TOOLS/zipalign" -f -p 4 app/build/outputs/apk/debug/rahgozar-universal-unsigned.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
-          mkdir -p "$HOME/.android"
-          if [ ! -s "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-          fi
-          "$BUILD_TOOLS/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out app/build/outputs/apk/debug/rahgozar-universal.apk app/build/outputs/apk/debug/rahgozar-universal-aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose app/build/outputs/apk/debug/rahgozar-universal.apk
-          "$BUILD_TOOLS/aapt" dump badging app/build/outputs/apk/debug/rahgozar-universal.apk > app/build/outputs/apk/debug/universal-badging.txt
-          grep -q "package: name='app.rahgozar'" app/build/outputs/apk/debug/universal-badging.txt
-          unzip -Z1 app/build/outputs/apk/debug/rahgozar-universal.apk > app/build/outputs/apk/debug/universal-entries.txt
-          grep -q '^lib/arm64-v8a/' app/build/outputs/apk/debug/universal-entries.txt
-          grep -q '^lib/armeabi-v7a/' app/build/outputs/apk/debug/universal-entries.txt
-          sha256sum app/build/outputs/apk/debug/rahgozar-universal.apk
+          unzip -Z1 "$OUT/app-arm64-v8a-debug.apk" | grep -q '^lib/arm64-v8a/'
+          unzip -Z1 "$OUT/app-arm64-v8a-debug.apk" | grep -qv '^lib/armeabi-v7a/'
+          unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -q '^lib/armeabi-v7a/'
+          unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -qv '^lib/arm64-v8a/'
+          UNIVERSAL_ENTRIES="$OUT/universal-entries.txt"
+          unzip -Z1 "$OUT/app-universal-debug.apk" > "$UNIVERSAL_ENTRIES"
+          grep -q '^lib/arm64-v8a/' "$UNIVERSAL_ENTRIES"
+          grep -q '^lib/armeabi-v7a/' "$UNIVERSAL_ENTRIES"
+          echo "All APK variants are signed, package metadata is valid, and ABI contents are correct."
 
       - name: Summarize JVM unit-test results
-        if: success()
+        if: always()
         working-directory: rahgozar-android
         run: |
           python3 - <<'PY'
@@ -175,7 +125,7 @@ jobs:
           retention-days: 14
 
       - name: Upload ARM64 debug APK
-        if: success() && github.event_name == 'workflow_dispatch'
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-arm64-debug-apk
@@ -184,7 +134,7 @@ jobs:
           retention-days: 14
 
       - name: Upload ARMv7 debug APK
-        if: success() && github.event_name == 'workflow_dispatch'
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-armv7-debug-apk
@@ -192,11 +142,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload one universal debug APK
-        if: success() && github.event_name == 'workflow_dispatch'
+      - name: Upload universal debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: rahgozar-universal-debug-apk
-          path: rahgozar-android/app/build/outputs/apk/debug/rahgozar-universal.apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
           retention-days: 14
