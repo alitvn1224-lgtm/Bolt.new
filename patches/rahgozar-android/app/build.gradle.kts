@@ -15,17 +15,25 @@ android {
         versionName = "0.3.0"
     }
 
-    // Produce two installable APKs: 64-bit ARM and legacy 32-bit ARM.
+    // Build per-ABI APKs and a Gradle-generated universal APK.
+    // The universal APK contains both supported Android phone ABIs.
     splits {
         abi {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = false
+            isUniversalApk = true
         }
     }
 
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        debug {
+            isDebuggable = true
+        }
+        release {
+            isMinifyEnabled = false
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
