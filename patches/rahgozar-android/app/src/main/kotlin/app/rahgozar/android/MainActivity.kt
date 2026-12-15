@@ -102,8 +102,77 @@ class MainActivity : Activity() {
      * the real stack trace instead of leaving the user with Android's generic
      * "app has a bug" dialog. The original Android crash handler still runs.
      */
+    /**
+     * Android 11+ keeps process-exit records, including native crash and ANR
+     * traces. Capture the previous abnormal exit on next launch so native
+     * libbox crashes are diagnosable too (the Java uncaught handler cannot see SIGSEGV).
+     */
+    private fun capturePreviousProcessExit(prefs: android.content.SharedPreferences) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val lastSeen = prefs.getLong("last_exit_timestamp", 0L)
+        val exitInfo = runCatching {
+            getSystemService(android.app.ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(packageName, 0, 10)
+                .asSequence()
+                .filter { it.timestamp > lastSeen }
+                .filter {
+                    it.reason in setOf(
+                        android.app.ApplicationExitInfo.REASON_CRASH,
+                        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
+                        android.app.ApplicationExitInfo.REASON_ANR,
+                        android.app.ApplicationExitInfo.REASON_LOW_MEMORY,
+                        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE
+                    )
+                }
+                .maxByOrNull { it.timestamp }
+        }.onFailure {
+            Log.w("RahgozarCrash", "Could not read previous Android process exit", it)
+        }.getOrNull() ?: return
+
+        val reason = when (exitInfo.reason) {
+            android.app.ApplicationExitInfo.REASON_CRASH -> "Java/Kotlin crash"
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "Native crash (for example SIGSEGV/SIGABRT)"
+            android.app.ApplicationExitInfo.REASON_ANR -> "Application not responding (ANR)"
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "System terminated the app for low memory"
+            android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "System terminated the app for excessive resource use"
+            else -> "Abnormal process exit (\${exitInfo.reason})"
+        }
+        val trace = runCatching {
+            exitInfo.traceInputStream?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(2048)
+                var total = 0
+                while (total < 8192) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, 8192 - total))
+                    if (count <= 0) break
+                    output.write(buffer, 0, count)
+                    total += count
+                }
+                output.toString(Charsets.UTF_8.name())
+            }
+        }.onFailure {
+            Log.w("RahgozarCrash", "Could not read system crash trace", it)
+        }.getOrNull()
+
+        val report = buildString {
+            append("Previous Android process exit\n")
+            append("Reason: ").append(reason).append('\n')
+            append("Timestamp: ").append(exitInfo.timestamp).append('\n')
+            append("Status: ").append(exitInfo.status).append('\n')
+            append("Description: ").append(exitInfo.description ?: "—").append('\n')
+            append("PSS: ").append(exitInfo.pss).append(" KB; RSS: ").append(exitInfo.rss).append(" KB")
+            if (!trace.isNullOrBlank()) append("\n\nSystem trace:\n").append(trace)
+        }
+        prefs.edit()
+            .putString("last_uncaught", report.take(12000))
+            .putLong("last_uncaught_at", exitInfo.timestamp)
+            .putLong("last_exit_timestamp", exitInfo.timestamp)
+            .commit()
+    }
+
     private fun installCrashDiagnostics() {
         val prefs = getSharedPreferences("rahgozar_diagnostics", Context.MODE_PRIVATE)
+        capturePreviousProcessExit(prefs)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
