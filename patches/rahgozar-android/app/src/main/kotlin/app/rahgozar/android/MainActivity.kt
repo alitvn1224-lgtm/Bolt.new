@@ -61,14 +61,20 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        installCrashDiagnostics()
+        runCatching { installCrashDiagnostics() }
+            .onFailure { Log.e("RahgozarStartup", "Crash diagnostics initialization failed", it) }
         window.statusBarColor = Color.rgb(2, 7, 7)
         window.navigationBarColor = Color.rgb(0, 35, 25)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         window.decorView.systemUiVisibility = 0
         runCatching { ServerHealthStore.initialize(this) }
             .onFailure { Log.e("RahgozarStartup", "Health store initialization failed", it) }
-        setContentView(buildScreen())
+        try {
+            setContentView(buildScreen())
+        } catch (error: Exception) {
+            Log.e("RahgozarStartup", "Home screen initialization failed", error)
+            setContentView(buildStartupErrorScreen(error))
+        }
         renderState()
         handler.post(statusTicker)
         thread(name = "vpn-state-restore") {
@@ -79,6 +85,40 @@ class MainActivity : Activity() {
                 state = if (active) UiState.ON else UiState.OFF
                 if (active) connectedAt = 0L // The previous session start time is unavailable.
                 renderState()
+            }
+        }
+    }
+
+    private fun buildStartupErrorScreen(error: Exception): View {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.rgb(1, 16, 11))
+        }
+        layout.addView(TextView(this).apply {
+            text = "Rahgozar could not initialize its home screen.\n\n${error.javaClass.simpleName}: ${error.message ?: "Unknown error"}"
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            gravity = Gravity.CENTER
+        })
+        layout.addView(Button(this).apply {
+            text = "Retry"
+            setOnClickListener { recreate() }
+        })
+        return layout
+    }
+
+    private fun dispatchBridgeAction(name: String, action: () -> Unit) {
+        runOnUiThread {
+            if (activityDestroyed || isFinishing) return@runOnUiThread
+            try {
+                action()
+            } catch (error: Exception) {
+                Log.e("RahgozarBridge", "Native action failed: $name", error)
+                state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
+                renderState()
+                Toast.makeText(this, "$name failed: ${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -450,12 +490,12 @@ class MainActivity : Activity() {
         @JavascriptInterface fun uiLoadFailed(message: String) {
             runOnUiThread { Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show() }
         }
-        @JavascriptInterface fun selectServer() { runOnUiThread { showServerPicker() } }
-        @JavascriptInterface fun scanServers() { runOnUiThread { scanServers() } }
-        @JavascriptInterface fun autoConnect() { runOnUiThread { autoConnect() } }
-        @JavascriptInterface fun speedTest() { runOnUiThread { runSpeedTest() } }
-        @JavascriptInterface fun settings() { runOnUiThread { showSettings() } }
-        @JavascriptInterface fun toggleVpn() { runOnUiThread { toggleVpn() } }
+        @JavascriptInterface fun selectServer() = dispatchBridgeAction("Select server") { showServerPicker() }
+        @JavascriptInterface fun scanServers() = dispatchBridgeAction("Server scan") { scanServers() }
+        @JavascriptInterface fun autoConnect() = dispatchBridgeAction("Auto connect") { autoConnect() }
+        @JavascriptInterface fun speedTest() = dispatchBridgeAction("Speed test") { runSpeedTest() }
+        @JavascriptInterface fun settings() = dispatchBridgeAction("Settings") { showSettings() }
+        @JavascriptInterface fun toggleVpn() = dispatchBridgeAction("VPN toggle") { toggleVpn() }
         @JavascriptInterface fun saveAutoPreferences(autoSelect: Boolean, autoReconnect: Boolean) {
             getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE).edit()
                 .putBoolean("auto_select_best_server", autoSelect)
