@@ -315,6 +315,34 @@ class MainActivity : Activity() {
                   'Settings': 'settings'
                 };
                 const buttons = Array.from(root.querySelectorAll('button'));
+
+                // Route the five home-screen actions to Android. The HTML file is
+                // an approved visual reference and contains standalone preview
+                // handlers; capture these clicks before those handlers can run.
+                const nativeHomeActions = {
+                  scan: 'scanServers',
+                  servers: 'selectServer',
+                  speed: 'speedTest',
+                  auto: 'autoConnect',
+                  settings: 'settings'
+                };
+                root.querySelectorAll('button.action[data-page]').forEach(function (button) {
+                  button.addEventListener('click', function (event) {
+                    const action = nativeHomeActions[button.getAttribute('data-page')];
+                    if (!action) return;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    if (window.Rahgozar && typeof window.Rahgozar[action] === 'function') {
+                      window.Rahgozar[action]();
+                    } else {
+                      console.error('Rahgozar native bridge unavailable for action:', action);
+                      if (window.Rahgozar && typeof window.Rahgozar.uiLoadFailed === 'function') {
+                        window.Rahgozar.uiLoadFailed('Native Android controls are unavailable. Please restart the app.');
+                      }
+                    }
+                  }, true);
+                });
+
                 buttons.forEach(function (button) {
                   const label = button.textContent.replace(/\s+/g, ' ').trim();
                   const action = button.dataset.rgAction || actions[label];
