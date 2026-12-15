@@ -144,7 +144,9 @@ class RahgozarVpnService : VpnService() {
                     )
                     lastStatus = "تغییر نوع شبکه شناسایی شد؛ مسیرهای جایگزین دوباره رتبه‌بندی شدند"
                 }
-                if (probeTunnel()) {
+                val tunnelHealthy = probeTunnel()
+                if (!monitorRunning) break
+                if (tunnelHealthy) {
                     failures = 0
                     intervalMs = 30_000L
                     lastStatus = "اتصال فعال است؛ $lastDiagnosisSummary"
