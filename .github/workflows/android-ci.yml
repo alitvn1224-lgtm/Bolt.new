@@ -54,9 +54,10 @@ jobs:
       - name: Overlay maintained Android source
         run: cp -R patches/rahgozar-android/. rahgozar-android/
 
-      - name: Generate Android Studio Gradle Wrapper
+      - name: Enable AndroidX and generate Gradle wrapper
         working-directory: rahgozar-android
         run: |
+          printf "android.useAndroidX=true\n" >> gradle.properties
           gradle wrapper --gradle-version 8.7 --distribution-type bin
           chmod +x gradlew
 
