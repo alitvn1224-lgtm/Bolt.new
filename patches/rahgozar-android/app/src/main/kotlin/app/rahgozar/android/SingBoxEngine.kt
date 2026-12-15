@@ -63,6 +63,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     }
 
     override fun stop() {
+        defaultInterfaceListener = null
         commandServer?.let {
             runCatching { it.closeService() }
             runCatching { it.close() }
@@ -377,8 +378,12 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         vpn.getSystemService(android.app.NotificationManager::class.java).cancel(identifier, typeID)
     }
 
-    override fun serviceStop() { stop() }
-    override fun serviceReload() { activeConfig?.let { commandServer?.startOrReloadService(it, OverrideOptions()) } }
+    // CommandServerHandler lifecycle callbacks are notifications from libbox.
+    // Lifecycle transitions are owned by RahgozarVpnService; calling stop() or
+    // startOrReloadService() here would re-enter native CommandServer lifecycle
+    // operations while a start/stop is already in progress.
+    override fun serviceStop() { Log.i(TAG, "libbox requested service stop; Kotlin service owns lifecycle") }
+    override fun serviceReload() { Log.i(TAG, "libbox requested reload; configuration changes are Kotlin-owned") }
     override fun getSystemProxyStatus(): SystemProxyStatus? = SystemProxyStatus().apply { available = false; enabled = false }
     override fun setSystemProxyEnabled(isEnabled: Boolean) {}
     override fun triggerNativeCrash() {}
