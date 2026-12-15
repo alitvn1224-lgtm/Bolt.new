@@ -100,6 +100,9 @@ class RahgozarVpnService : VpnService() {
         return START_STICKY
     }
 
+    private fun autoReconnectEnabled(): Boolean =
+        getSharedPreferences("rahgozar_settings", MODE_PRIVATE).getBoolean("auto_reconnect", false)
+
     private fun currentNetworkContextKey(): String {
         val manager = connectivityManager ?: return "unknown"
         val candidates = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
@@ -152,6 +155,13 @@ class RahgozarVpnService : VpnService() {
                     lastStatus = "$lastDiagnosisSummary؛ بررسی مجدد ($failures/2)"
                     if (failures >= 2) {
                         failures = 0
+                        if (!autoReconnectEnabled()) {
+                            lastStatus = "اتصال قطع شد؛ اتصال مجدد خودکار غیرفعال است"
+                            updateNotification("اتصال قطع شد")
+                            stopTunnel()
+                            stopSelf()
+                            break
+                        }
                         if (!switchToFallback()) {
                             lastStatus = "اتصال قطع شد؛ $lastDiagnosisSummary و سرور جایگزین سالمی باقی نمانده است"
                             updateNotification("اتصال قطع شد")
