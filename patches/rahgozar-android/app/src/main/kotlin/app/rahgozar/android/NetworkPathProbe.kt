@@ -88,7 +88,7 @@ internal object NetworkPathProbe {
         var tlsSocket: SSLSocket? = null
         try {
             var tcpAttempted = false
-            for (address in addresses.take(2)) {
+            for (address in selectProbeAddresses(addresses)) {
                 val connectBudget = remaining(deadline)
                 if (connectBudget <= 0) break
                 val candidate = network?.socketFactory?.createSocket() ?: Socket()
@@ -205,6 +205,10 @@ internal object NetworkPathProbe {
             runCatching { rawSocket?.close() }
         }
     }
+
+    /** Try one resolved address per family so IPv6-only answers cannot hide a working IPv4 route. */
+    internal fun selectProbeAddresses(addresses: Array<InetAddress>): List<InetAddress> =
+        addresses.distinctBy { it.address.size }.take(2)
 
     internal fun isSuspiciousDnsAnswer(address: InetAddress): Boolean {
         val bytes = address.address
