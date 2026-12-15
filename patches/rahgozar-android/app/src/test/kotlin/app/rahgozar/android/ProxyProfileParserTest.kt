@@ -20,6 +20,15 @@ class ProxyProfileParserTest {
     }
 
     @Test
+    fun acceptsRealityWithoutOptionalShortId() {
+        val profile = ProxyProfileParser.parse(
+            "vless://11111111-1111-1111-1111-111111111111@edge.example:443?security=reality&pbk=publicKey&fp=chrome"
+        )
+        assertEquals("publicKey", profile.realityPublicKey)
+        assertEquals(null, profile.realityShortId)
+    }
+
+    @Test
     fun parsesTrojanGrpcTls() {
         val profile = ProxyProfileParser.parse("trojan://secret%3Avalue@gateway.example:443?sni=front.example&type=grpc&serviceName=tunnel")
         assertEquals("trojan", profile.type)
