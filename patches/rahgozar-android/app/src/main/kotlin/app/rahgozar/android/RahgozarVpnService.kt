@@ -137,6 +137,7 @@ class RahgozarVpnService : VpnService() {
                 val currentContext = currentNetworkContextKey()
                 if (currentContext != lastNetworkContext) {
                     lastNetworkContext = currentContext
+                    engine?.refreshDefaultInterface()
                     fallbacks = AdaptiveConnectionPlanner.rank(
                         fallbacks,
                         emptyMap(),
