@@ -23,7 +23,7 @@ class RahgozarVpnService : VpnService() {
     private val monitorGeneration = AtomicLong(0L)
     @Volatile private var activeUri: String? = null
     @Volatile private var lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
-    private var monitor: Thread? = null
+    @Volatile private var monitor: Thread? = null
     private val networkChanged = AtomicBoolean(false)
     // libbox/CommandServer lifecycle is native and must never start/stop concurrently.
     private val engineLock = Any()
@@ -170,7 +170,6 @@ class RahgozarVpnService : VpnService() {
                         failures = 0
                         if (!autoReconnectEnabled()) {
                             lastStatus = "اتصال قطع شد؛ اتصال مجدد خودکار غیرفعال است"
-                            updateNotification("اتصال قطع شد")
                             stopTunnelFromMonitor(
                                 generation,
                                 "اتصال قطع شد؛ اتصال مجدد خودکار غیرفعال است"
