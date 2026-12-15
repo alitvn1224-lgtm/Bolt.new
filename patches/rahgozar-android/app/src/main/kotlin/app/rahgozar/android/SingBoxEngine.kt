@@ -424,5 +424,6 @@ private fun InterfaceAddress.toPrefix(): String = if (address is Inet6Address) {
     "${address.hostAddress}/$networkPrefixLength"
 }
 
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun io.nekohasekai.libbox.RoutePrefix.toIpPrefix(): android.net.IpPrefix =
     android.net.IpPrefix(java.net.InetAddress.getByName(address()), prefix())
