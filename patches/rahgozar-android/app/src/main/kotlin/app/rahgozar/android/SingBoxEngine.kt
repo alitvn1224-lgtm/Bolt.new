@@ -49,15 +49,18 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             }
         }
         val server = CommandServer(this, this)
-        server.start()
+        // Publish the handle before native startup so even a partial start
+        // failure can be closed by this catch block or the service cleanup.
         commandServer = server
         activeConfig = config
         try {
+            server.start()
             server.startOrReloadService(config, OverrideOptions())
         } catch (e: Exception) {
             runCatching { server.closeService() }
             runCatching { server.close() }
             commandServer = null
+            activeConfig = null
             throw e
         }
     }
