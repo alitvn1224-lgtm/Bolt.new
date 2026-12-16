@@ -53,6 +53,22 @@ jobs:
           chmod +x gradlew
           printf "android.useAndroidX=true\\n" >> gradle.properties
 
+      - name: Enable x86_64 only for emulator validation build
+        working-directory: rahgozar-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          s = s.replace('listOf("arm64-v8a", "armeabi-v7a")', 'listOf("arm64-v8a", "armeabi-v7a", "x86_64")')
+          s = s.replace('include("arm64-v8a", "armeabi-v7a")', 'include("arm64-v8a", "armeabi-v7a", "x86_64")')
+          if 'x86_64' not in s:
+              raise SystemExit("Failed to add x86_64 emulator ABI")
+          p.write_text(s)
+          PY
+
       - name: Run lint, Kotlin compilation, unit tests and APK build
         working-directory: rahgozar-android
         run: ./gradlew --no-daemon clean lintDebug compileDebugKotlin testDebugUnitTest assembleDebug --stacktrace
@@ -63,13 +79,14 @@ jobs:
         run: |
           set -euo pipefail
           OUT="app/build/outputs/apk/debug"
-          for APK in "$OUT/app-arm64-v8a-debug.apk" "$OUT/app-armeabi-v7a-debug.apk" "$OUT/app-universal-debug.apk"; do
+          for APK in "$OUT/app-arm64-v8a-debug.apk" "$OUT/app-armeabi-v7a-debug.apk" "$OUT/app-universal-debug.apk" "$OUT/app-x86_64-debug.apk"; do
             test -s "$APK"
             "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" >/dev/null
           done
           unzip -Z1 "$OUT/app-arm64-v8a-debug.apk" | grep -q '^lib/arm64-v8a/'
           unzip -Z1 "$OUT/app-armeabi-v7a-debug.apk" | grep -q '^lib/armeabi-v7a/'
-          echo "APK files and ABI contents verified."
+          unzip -Z1 "$OUT/app-x86_64-debug.apk" | grep -q '^lib/x86_64/'
+          echo "ARM phone APKs and x86_64 emulator APK verified."
 
       - name: Upload APK candidates for device smoke test
         uses: actions/upload-artifact@v4
@@ -91,9 +108,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  arm64-emulator-smoke:
+  android-emulator-smoke:
     needs: build-and-unit-validation
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -105,18 +122,18 @@ jobs:
           name: rahgozar-apk-for-smoke-test
           path: apk
 
-      - name: ARM64 Android emulator startup smoke test
+      - name: Android x86_64 emulator startup smoke test
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="apk/app-arm64-v8a-debug.apk"
+            APK="apk/app-x86_64-debug.apk"
             test -s "$APK"
             adb install -r "$APK"
             adb shell pm clear app.rahgozar
@@ -132,4 +149,4 @@ jobs:
               echo "Fatal crash detected during emulator startup."
               exit 1
             fi
-            echo "ARM64 emulator startup smoke test passed; no fatal process crash detected."
+            echo "x86_64 emulator startup smoke test passed; no fatal process crash detected."
