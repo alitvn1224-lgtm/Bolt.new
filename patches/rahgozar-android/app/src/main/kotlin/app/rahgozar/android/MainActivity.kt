@@ -450,7 +450,15 @@ class MainActivity : Activity() {
                   } else if (x) x.remove();
                 };
                 window.rahgozarSetBusy = function (busy) {
-                  buttons.forEach(function (button) { button.disabled = busy; button.style.opacity = busy ? '.55' : '1'; });
+                  buttons.forEach(function (button) {
+                    // Keep the Scan action available while scanning so the user
+                    // can tap it again to cancel the current scan.
+                    const isScanAction = button.getAttribute('data-page') === 'scan' ||
+                      button.dataset.rgAction === 'scanServers' ||
+                      button.textContent.replace(/\\s+/g, ' ').trim() === 'Scan Servers';
+                    button.disabled = !!busy && !isScanAction;
+                    button.style.opacity = busy && !isScanAction ? '.55' : '1';
+                  });
                 };
                 window.rahgozarSetAutoPreferences = function (autoSelect, autoReconnect) {
                   const select = document.getElementById('autoServer');
