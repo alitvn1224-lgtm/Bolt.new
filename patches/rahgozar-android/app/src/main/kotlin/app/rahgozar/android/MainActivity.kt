@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private var connectedAt = 0L
     private var serverUris: List<String> = emptyList()
     private val busy = AtomicBoolean(false)
+    @Volatile private var scanInProgress = false
+    @Volatile private var scanWorker: Thread? = null
+    private val scanCancelRequested = AtomicBoolean(false)
     private lateinit var webView: WebView
     private var uiReady = false
     @Volatile private var activityDestroyed = false
@@ -557,65 +560,83 @@ class MainActivity : Activity() {
         }
     }
     private fun scanServers() {
+        // The same home-screen scan action is a start/stop toggle. Cancellation
+        // interrupts invokeAll, which cancels outstanding feed/probe futures.
+        if (scanInProgress) {
+            scanCancelRequested.set(true)
+            scanWorker?.interrupt()
+            setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "Stopping server scan…")
+            Toast.makeText(this, "Stopping server scan…", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!busy.compareAndSet(false, true)) return
+        scanCancelRequested.set(false)
+        scanInProgress = true
         setBusy(true)
-        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "Scanning servers…")
-        thread(name = "vpn-server-scan") {
+        setStatus(if (isVpnTransportActive()) UiState.ON else UiState.OFF, "Scanning servers… Tap Scan Servers again to stop.")
+        val worker = thread(name = "vpn-server-scan", start = false) {
             var found: List<String> = emptyList()
             var measured: List<Pair<String, Long>> = emptyList()
             var failure: String? = null
             try {
                 found = fetchCandidates()
-                measured = measureCandidates(found.take(100))
-                if (found.isEmpty()) failure = "No server profiles could be downloaded. Check the internet connection and try again."
+                if (!scanCancelRequested.get()) measured = measureCandidates(found.take(MAX_TCP_PROBE_CANDIDATES))
+                if (found.isEmpty() && !scanCancelRequested.get()) failure = "No server profiles could be downloaded. Check the internet connection and try again."
             } catch (error: Throwable) {
-                Log.e("RahgozarScan", "Server scan failed", error)
-                failure = error.message ?: error.javaClass.simpleName
+                if (!scanCancelRequested.get()) {
+                    Log.e("RahgozarScan", "Server scan failed", error)
+                    failure = error.message ?: error.javaClass.simpleName
+                }
             }
             runOnUiThread {
                 if (activityDestroyed) {
+                    scanInProgress = false
+                    scanWorker = null
                     busy.set(false)
                     return@runOnUiThread
                 }
                 try {
-                    serverUris = found
-                    selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
-                    state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
-                    renderState()
-                    when {
-                        failure != null -> {
-                            renderInfo("Scan failed: $failure")
-                            AlertDialog.Builder(this)
-                                .setTitle("Server scan failed")
-                                .setMessage(failure)
-                                .setPositiveButton("OK", null)
-                                .show()
-                        }
-                        measured.isNotEmpty() -> {
-                            Toast.makeText(this, "Found ${found.size} profiles; TCP responsive: ${measured.size}", Toast.LENGTH_LONG).show()
-                            showMeasuredServers(measured)
-                        }
-                        else -> {
-                            val message = "Found ${found.size} profiles, but none responded to the TCP check."
-                            renderInfo(message)
-                            AlertDialog.Builder(this).setTitle("No responsive servers")
-                                .setMessage(message).setPositiveButton("OK", null).show()
+                    if (scanCancelRequested.get()) {
+                        Toast.makeText(this, "Server scan stopped. Found ${found.size} profiles so far.", Toast.LENGTH_LONG).show()
+                    } else {
+                        serverUris = found
+                        selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
+                        state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
+                        renderState()
+                        when {
+                            failure != null -> {
+                                renderInfo("Scan failed: $failure")
+                                AlertDialog.Builder(this)
+                                    .setTitle("Server scan failed")
+                                    .setMessage(failure)
+                                    .setPositiveButton("OK", null)
+                                    .show()
+                            }
+                            measured.isNotEmpty() -> {
+                                Toast.makeText(this, "Found ${found.size} profiles; TCP responsive: ${measured.size}", Toast.LENGTH_LONG).show()
+                                showMeasuredServers(measured)
+                            }
+                            else -> {
+                                val message = "Found ${found.size} profiles, but none responded to the TCP check."
+                                renderInfo(message)
+                                AlertDialog.Builder(this).setTitle("No responsive servers")
+                                    .setMessage(message).setPositiveButton("OK", null).show()
+                            }
                         }
                     }
                 } catch (error: Throwable) {
                     Log.e("RahgozarScan", "Could not display scan results", error)
-                    runCatching {
-                        AlertDialog.Builder(this)
-                            .setTitle("Scan results error")
-                            .setMessage(error.message ?: error.javaClass.simpleName)
-                            .setPositiveButton("OK", null).show()
-                    }
                 } finally {
+                    scanInProgress = false
+                    scanWorker = null
+                    scanCancelRequested.set(false)
                     setBusy(false)
                     busy.set(false)
                 }
             }
         }
+        scanWorker = worker
+        worker.start()
     }
 
     private fun showMeasuredServers(measured: List<Pair<String, Long>>) {
@@ -669,7 +690,7 @@ class MainActivity : Activity() {
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("Could not retrieve server list")
 
-                val measured = measureCandidates(candidates.take(100))
+                val measured = measureCandidates(candidates.take(MAX_TCP_PROBE_CANDIDATES))
                 val autoSelectBest = getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE)
                     .getBoolean("auto_select_best_server", true)
                 val ordered = if (autoSelectBest) {
@@ -678,11 +699,11 @@ class MainActivity : Activity() {
                         tcpLatencyMs = measured.toMap(),
                         health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
                         selectedUri = selectedUri
-                    ).take(12)
+                    ).take(MAX_CONNECTION_ATTEMPTS)
                 } else {
                     (listOfNotNull(selectedUri) + candidates.filter { it != selectedUri })
                         .distinct()
-                        .take(12)
+                        .take(MAX_CONNECTION_ATTEMPTS)
                 }
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
@@ -996,6 +1017,8 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_VPN = 1
         private const val MAX_FEED_CHARS = 1_500_000
+        private const val MAX_TCP_PROBE_CANDIDATES = 300
+        private const val MAX_CONNECTION_ATTEMPTS = 48
         private const val MAX_SPEED_TEST_BYTES = 1_000_000L
     }
 }
