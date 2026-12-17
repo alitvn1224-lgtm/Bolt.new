@@ -151,6 +151,8 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
+          # TCG is slower than KVM; allow a longer cold boot on shared runners.
+          emulator-boot-timeout: 1200
           script: |
             set -euo pipefail
             APK="apk/app-x86_64-debug.apk"
