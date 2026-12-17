@@ -154,16 +154,4 @@ jobs:
           # TCG is slower than KVM; allow a longer cold boot on shared runners.
           emulator-boot-timeout: 1200
           script: |
-            set -eu
-            APK="$(find apk -type f -name 'app-x86_64-debug.apk' -print -quit)"
-            test -n "$APK"
-            test -s "$APK"
-            echo "Installing emulator APK: $APK"
-            adb install -r "$APK"
-            adb shell pm clear app.rahgozar
-            adb logcat -c
-            adb shell am start -W -n app.rahgozar/app.rahgozar.android.MainActivity
-            sleep 20
-            adb shell pidof app.rahgozar
-            adb logcat -d -v threadtime | grep -E "FATAL EXCEPTION|Fatal signal [0-9]+" && exit 1 || true
-            echo "x86_64 emulator startup smoke test passed; no fatal process crash detected."
+            set -eu; APK="$(find apk -type f -name 'app-x86_64-debug.apk' -print -quit)"; test -n "$APK"; test -s "$APK"; echo "Installing emulator APK: $APK"; adb install -r "$APK"; adb shell pm clear app.rahgozar; adb logcat -c; adb shell am start -W -n app.rahgozar/app.rahgozar.android.MainActivity; sleep 20; adb shell pidof app.rahgozar; if adb logcat -d -v threadtime | grep -E "FATAL EXCEPTION|Fatal signal [0-9]+"; then exit 1; fi; echo "x86_64 emulator startup smoke test passed; no fatal process crash detected."
