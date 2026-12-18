@@ -87,15 +87,17 @@ internal object EvidenceAdaptiveRoutePlanner {
         }
 
         // TCP latency contributes at most eight points; it never proves a proxy works.
-        if (tcpLatencyMs != null) {
-            val safeLatency = tcpLatencyMs.coerceAtLeast(0L).toDouble()
+        if (tcpLatencyMs != null && tcpLatencyMs >= 0L) {
+            // Negative values are reserved for unmeasured UDP profiles; they
+            // must never be treated as a zero-millisecond TCP success.
+            val safeLatency = tcpLatencyMs.toDouble()
             value += 8.0 / (1.0 + safeLatency / 250.0)
         }
 
         if (uri == selectedUri) value += 4.0
 
         val scheme = uri.substringBefore("://", "").lowercase()
-        val family = if (scheme == "tuic" || scheme == "hysteria2" || scheme == "hy2") "udp" else "tcp"
+        val family = if (scheme == "tuic" || scheme == "hysteria2" || scheme == "hy2" || scheme == "naive+quic") "udp" else "tcp"
         val tieBreak = ((uri.hashCode().toLong() and 0x7fffffffL) % 997L) / 9970.0
         return Score(uri, value + tieBreak, endpoint, family)
     }

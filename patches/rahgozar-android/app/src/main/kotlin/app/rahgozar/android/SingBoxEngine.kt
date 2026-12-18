@@ -21,10 +21,13 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     @Volatile private var defaultInterfaceListener: InterfaceUpdateListener? = null
 
     override fun start(service: VpnService, serverUri: String) {
+        val scheme = serverUri.substringBefore("://", "unknown").lowercase()
+        Log.i(TAG, "Engine start requested; scheme=$scheme")
         require(ProxyProfileParser.isSupportedScheme(serverUri)) { "پروتکل این لینک پشتیبانی نمی‌شود" }
         check(VpnService.prepare(service) == null) { "مجوز VPN صادر نشده است" }
         stop()
         val config = buildConfig(serverUri)
+        Log.i(TAG, "Outbound config generated; scheme=$scheme; chars=${config.length}")
         val work = File(service.filesDir, "singbox").apply {
             check(isDirectory || mkdirs()) { "Cannot create sing-box working directory" }
         }
@@ -47,8 +50,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         }
         synchronized(LIBBOX_LOCK) {
             if (!libboxInitialized) {
+                Log.i(TAG, "Initializing libbox runtime")
                 Libbox.setup(setup)
                 libboxInitialized = true
+                Log.i(TAG, "libbox runtime initialized")
             }
         }
         val server = CommandServer(this, this)
@@ -57,9 +62,13 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         commandServer = server
         activeConfig = config
         try {
+            Log.i(TAG, "Starting libbox command server")
             server.start()
+            Log.i(TAG, "Starting libbox service with generated outbound")
             server.startOrReloadService(config, OverrideOptions())
+            Log.i(TAG, "libbox startOrReloadService returned successfully")
         } catch (e: Exception) {
+            Log.e(TAG, "libbox service startup failed; scheme=$scheme", e)
             runCatching { server.closeService() }
             runCatching { server.close() }
             commandServer = null
@@ -262,8 +271,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                 if (!hasV6Route && hasV6Address) builder.addRoute("::", 0)
             }
         }
+        Log.i(TAG, "Requesting Android TUN; mtu=${options.mtu}; autoRoute=${options.autoRoute}; ipv4=$hasV4Address; ipv6=$hasV6Address")
         val pfd = builder.establish() ?: error("Android نتوانست رابط VPN را بسازد")
         tun = pfd
+        Log.i(TAG, "Android TUN established; fd=${pfd.fd}")
         return pfd.fd
     }
 
@@ -393,7 +404,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun getSystemProxyStatus(): SystemProxyStatus? = SystemProxyStatus().apply { available = false; enabled = false }
     override fun setSystemProxyEnabled(isEnabled: Boolean) {}
     override fun triggerNativeCrash() {}
-    override fun writeDebugMessage(message: String?) { Log.d(TAG, message.orEmpty()) }
+    override fun writeDebugMessage(message: String?) {
+        val safeMessage = message.orEmpty().take(2000)
+        Log.d(TAG, "libbox: $safeMessage")
+    }
     override fun connectSSHAgent(): Int = -1
 
     companion object {
