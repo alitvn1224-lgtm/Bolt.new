@@ -60,6 +60,19 @@ class EvidenceAdaptiveRoutePlannerTest {
     }
 
     @Test
+    fun negativeUnmeasuredSentinelDoesNotReceiveTcpLatencyBonus() {
+        val uri = "hysteria2://secret@udp.example:443"
+        val withoutMeasurement = EvidenceAdaptiveRoutePlanner.score(
+            uri, null, emptyMap(), null, now
+        )
+        val unmeasuredSentinel = EvidenceAdaptiveRoutePlanner.score(
+            uri, -1L, emptyMap(), null, now
+        )
+
+        assertEquals(withoutMeasurement.value, unmeasuredSentinel.value, 0.000001)
+    }
+
+    @Test
     fun closeScoresPreferDifferentEndpointAndTransportFamily() {
         val tcp = "vless://id@one.example:443"
         val udp = "hysteria2://pw@two.example:443"
