@@ -276,8 +276,8 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         tun = pfd
         Log.i(TAG, "Android TUN established; fd=${pfd.fd}")
         (vpn as? RahgozarVpnService)?.let {
-            it.lastStatus = "رابط VPN اندروید ساخته شد؛ در حال بررسی عبور ترافیک"
-            it.lastDiagnosisSummary = "رابط TUN ساخته شد؛ بررسی دسترسی اینترنت از تونل ادامه دارد"
+            RahgozarVpnService.lastStatus = "رابط VPN اندروید ساخته شد؛ در حال بررسی عبور ترافیک"
+            RahgozarVpnService.lastDiagnosisSummary = "رابط TUN ساخته شد؛ بررسی دسترسی اینترنت از تونل ادامه دارد"
         }
         return pfd.fd
     }
@@ -406,8 +406,8 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     override fun serviceStop() {
         Log.w(TAG, "libbox reported that its service stopped")
         (vpn as? RahgozarVpnService)?.let {
-            it.lastStatus = "sing-box اعلام کرد سرویس موتور متوقف شده است"
-            it.lastDiagnosisSummary = "libbox serviceStop callback received"
+            RahgozarVpnService.lastStatus = "sing-box اعلام کرد سرویس موتور متوقف شده است"
+            RahgozarVpnService.lastDiagnosisSummary = "libbox serviceStop callback received"
         }
     }
     override fun serviceReload() { Log.i(TAG, "libbox requested reload; configuration changes are Kotlin-owned") }
