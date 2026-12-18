@@ -6,7 +6,7 @@ This is an isolated prototype on `feat/layer-zero-resource-core`. It does not mo
 Evaluate *explicitly authorized* network gateways before an Android transport adapter is selected. This component does not create bandwidth, discover secret credentials, scan third-party proxies, or claim that a tunnel is working.
 
 ## Admission rules
-A resource is eligible only when its owner authorization and user consent are present, trust/privacy checks pass, the resource is active and unexpired, and a fresh capacity measurement exists. Capacity is grouped by upstream identity; within one shared upstream group, the conservative aggregate is the maximum measured capacity rather than the sum.
+A resource is eligible only when owner authorization and user consent are present, trust/privacy checks pass, the resource is active and unexpired, and a fresh finite capacity measurement exists. Empty or duplicate resource IDs, invalid upstream identities, non-finite/non-positive capacities, negative measurement TTLs, future measurements and stale measurements are rejected. Capacity is grouped by upstream identity; within one shared upstream group, the conservative aggregate is the maximum measured capacity rather than the sum.
 
 ## Status
 - `READY`: admitted capacity meets demand.
