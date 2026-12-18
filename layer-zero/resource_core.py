@@ -1,6 +1,8 @@
 """Conservative admission and capacity accounting for authorized gateways."""
+from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
+import math
 from typing import Iterable
 
 
@@ -34,6 +36,10 @@ class Assessment:
 
 
 def rejection_reason(r: Resource, now: int) -> str | None:
+    if not isinstance(r.resource_id, str) or not r.resource_id.strip():
+        return "RESOURCE_ID_MISSING"
+    if not isinstance(r.upstream_id, str) or not r.upstream_id.strip():
+        return "UPSTREAM_ID_MISSING"
     if not r.authorized:
         return "NOT_AUTHORIZED"
     if not r.consented:
@@ -46,33 +52,41 @@ def rejection_reason(r: Resource, now: int) -> str | None:
         return "INACTIVE"
     if r.expires_at <= now:
         return "EXPIRED"
-    if r.capacity_mbps <= 0:
-        return "NO_MEASURED_CAPACITY"
+    if not math.isfinite(r.capacity_mbps) or r.capacity_mbps <= 0:
+        return "INVALID_CAPACITY"
+    if r.measurement_ttl_seconds < 0:
+        return "INVALID_MEASUREMENT_TTL"
     if r.measured_at > now:
         return "MEASUREMENT_FROM_FUTURE"
     if now - r.measured_at > r.measurement_ttl_seconds:
         return "STALE_MEASUREMENT"
-    if not r.upstream_id.strip():
-        return "UPSTREAM_ID_MISSING"
     return None
 
 
 def assess(resources: Iterable[Resource], demand_mbps: float, now: int) -> Assessment:
-    if demand_mbps < 0:
-        raise ValueError("demand_mbps must be non-negative")
+    if not math.isfinite(demand_mbps) or demand_mbps < 0:
+        raise ValueError("demand_mbps must be finite and non-negative")
+
+    resource_list = list(resources)
+    id_counts = Counter(
+        r.resource_id for r in resource_list
+        if isinstance(r.resource_id, str) and r.resource_id.strip()
+    )
 
     eligible: list[Resource] = []
     rejected: dict[str, str] = {}
-    seen: set[str] = set()
-
-    for resource in resources:
-        if resource.resource_id in seen:
-            rejected[resource.resource_id] = "DUPLICATE_RESOURCE_ID"
+    for index, resource in enumerate(resource_list):
+        resource_id = (
+            resource.resource_id
+            if isinstance(resource.resource_id, str) and resource.resource_id.strip()
+            else f"<invalid-resource-{index}>"
+        )
+        if id_counts[resource_id] > 1:
+            rejected[resource_id] = "DUPLICATE_RESOURCE_ID"
             continue
-        seen.add(resource.resource_id)
         reason = rejection_reason(resource, now)
         if reason:
-            rejected[resource.resource_id] = reason
+            rejected[resource_id] = reason
         else:
             eligible.append(resource)
 
