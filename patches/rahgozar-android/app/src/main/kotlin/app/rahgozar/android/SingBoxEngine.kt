@@ -275,6 +275,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         val pfd = builder.establish() ?: error("Android نتوانست رابط VPN را بسازد")
         tun = pfd
         Log.i(TAG, "Android TUN established; fd=${pfd.fd}")
+        (vpn as? RahgozarVpnService)?.let {
+            it.lastStatus = "رابط VPN اندروید ساخته شد؛ در حال بررسی عبور ترافیک"
+            it.lastDiagnosisSummary = "رابط TUN ساخته شد؛ بررسی دسترسی اینترنت از تونل ادامه دارد"
+        }
         return pfd.fd
     }
 
@@ -399,7 +403,13 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     // Lifecycle transitions are owned by RahgozarVpnService; calling stop() or
     // startOrReloadService() here would re-enter native CommandServer lifecycle
     // operations while a start/stop is already in progress.
-    override fun serviceStop() { Log.i(TAG, "libbox requested service stop; Kotlin service owns lifecycle") }
+    override fun serviceStop() {
+        Log.w(TAG, "libbox reported that its service stopped")
+        (vpn as? RahgozarVpnService)?.let {
+            it.lastStatus = "sing-box اعلام کرد سرویس موتور متوقف شده است"
+            it.lastDiagnosisSummary = "libbox serviceStop callback received"
+        }
+    }
     override fun serviceReload() { Log.i(TAG, "libbox requested reload; configuration changes are Kotlin-owned") }
     override fun getSystemProxyStatus(): SystemProxyStatus? = SystemProxyStatus().apply { available = false; enabled = false }
     override fun setSystemProxyEnabled(isEnabled: Boolean) {}
