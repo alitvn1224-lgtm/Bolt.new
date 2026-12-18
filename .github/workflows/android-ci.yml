@@ -1,0 +1,173 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - ui/android-studio-ready
+      - fix/parallel-server-scan
+      - feat/adaptive-censorship-resilience
+      - integration/rahgozar-complete
+      - feat/english-reference-ui
+      - feat/naiveproxy-android-support
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rahgozar-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile, test and package Android APKs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Extract source archive
+        run: unzip -q rahgozar-android.zip
+
+      - name: Overlay maintained Android source
+        run: cp -R patches/rahgozar-android/. rahgozar-android/
+
+      - name: Enable AndroidX and generate Gradle wrapper
+        working-directory: rahgozar-android
+        run: |
+          printf "android.useAndroidX=true\n" >> gradle.properties
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          chmod +x gradlew
+
+      - name: Upload Android Studio project source
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-android-studio-project
+          path: rahgozar-android/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build, test and assemble all APK variants
+        working-directory: rahgozar-android
+        run: ./gradlew --no-daemon clean lintDebug compileDebugKotlin testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Verify ARM64, ARMv7 and universal APKs
+        working-directory: rahgozar-android
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          OUT="app/build/outputs/apk/debug"
+          for APK in "$OUT/app-arm64-v8a-debug.apk" "$OUT/app-armeabi-v7a-debug.apk" "$OUT/app-universal-debug.apk"; do
+            test -s "$APK"
+            "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+            "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -q "package: name='app.rahgozar'"
+            sha256sum "$APK"
+          done
+          for ABI in arm64-v8a armeabi-v7a; do
+            APK="$OUT/app-$ABI-debug.apk"
+            unzip -Z1 "$APK" | grep -q "^lib/$ABI/"
+            ACTUAL_ABIS="$(unzip -Z1 "$APK" | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86|x86_64)/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+            if [ "$ACTUAL_ABIS" != "$ABI " ]; then
+              echo "Unexpected ABI set in $APK: $ACTUAL_ABIS"
+              exit 1
+            fi
+          done
+          UNIVERSAL_ENTRIES="$OUT/universal-entries.txt"
+          unzip -Z1 "$OUT/app-universal-debug.apk" > "$UNIVERSAL_ENTRIES"
+          grep -q '^lib/arm64-v8a/' "$UNIVERSAL_ENTRIES"
+          grep -q '^lib/armeabi-v7a/' "$UNIVERSAL_ENTRIES"
+          if grep -Eq '^lib/(x86|x86_64)/' "$UNIVERSAL_ENTRIES"; then
+            echo "Universal phone APK unexpectedly contains x86 libraries"
+            exit 1
+          fi
+          echo "All APK variants are signed, package metadata is valid, and ABI contents are correct."
+
+      - name: Summarize JVM unit-test results
+        if: always()
+        working-directory: rahgozar-android
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
+          if not files:
+              raise SystemExit("No JVM unit-test XML reports were generated")
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          for path in files:
+              root = ET.parse(path).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+          print("JVM unit tests: {tests}, failures: {failures}, errors: {errors}, skipped: {skipped}".format(**totals))
+          if totals["tests"] == 0 or totals["failures"] or totals["errors"]:
+              raise SystemExit("JVM unit-test report indicates a failure")
+          PY
+
+      - name: Upload JVM unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-jvm-test-reports
+          path: rahgozar-android/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Android lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-android-lint-report
+          path: |
+            rahgozar-android/app/build/reports/lint-results-debug.html
+            rahgozar-android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload ARM64 debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-arm64-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARMv7 debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-armv7-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload universal debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahgozar-universal-debug-apk
+          path: rahgozar-android/app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 14

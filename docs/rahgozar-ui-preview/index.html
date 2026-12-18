@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#020707">
+<title>رهگذر | پیش‌نمایش رابط کاربری</title>
+<style>
+:root{color-scheme:dark;--cyan:#00ded0;--green:#00f0a2;--line:rgba(0,220,185,.38)}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Tahoma,"Segoe UI",sans-serif;background:#020707;color:#effffb}
+body{min-height:100svh;display:grid;place-items:center;overflow-x:hidden}.phone{position:relative;width:min(100vw,390px);min-height:min(100svh,844px);height:844px;max-height:100svh;overflow:hidden;background:linear-gradient(180deg,#020507 0%,#020808 49%,#002b24 83%,#005342 100%);isolation:isolate}
+.phone:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse 75% 38% at 52% 103%,rgba(0,255,155,.18),rgba(0,220,145,.08) 48%,transparent)}
+.phone:after{content:"";position:absolute;z-index:-1;width:310px;height:310px;border:1px solid rgba(95,235,205,.065);border-radius:50%;right:-166px;top:34%;pointer-events:none}
+.statusbar{height:30px;padding:8px 22px 0;display:flex;justify-content:space-between;font-size:11px;color:#c5d8d3;direction:ltr}
+.content{height:calc(100% - 30px);padding:8px 20px 14px;display:flex;flex-direction:column}.status{height:42px;text-align:center;font-size:17px;font-weight:600;color:var(--cyan)}
+.orb-area{flex:1;min-height:220px;display:grid;place-items:center;position:relative}.orb{width:min(72vw,280px);aspect-ratio:1;position:relative;display:grid;place-items:center;cursor:pointer;filter:drop-shadow(0 0 25px rgba(0,231,196,.12))}
+.glow{position:absolute;width:62%;height:62%;border-radius:50%;background:rgba(0,230,160,.12);filter:blur(31px);animation:breathe 3.4s ease-in-out infinite alternate}
+.core{width:37%;aspect-ratio:1;border-radius:50%;position:absolute;background:radial-gradient(circle at 30% 25%,#87ffeb,#00dfe9 28%,#003a53 70%,#000c19);box-shadow:inset -10px -14px 28px #0007,0 0 22px #00e2da59;border:2px solid #00e2dab3}
+.ring{position:absolute;border:6px solid transparent;border-radius:50%;transform:rotate(-25deg)}.r1{width:88%;height:39%;border-top-color:#00e0de; border-left-color:#00e0de;animation:spin 15s linear infinite}.r2{width:74%;height:64%;border-top-color:#00ffaeaa;border-right-color:#00ffaeaa;border-width:4px;animation:spin 19s linear infinite reverse}.r3{width:81%;height:81%;border-top-color:#23b4ff9e;border-width:3px;animation:spin 22s linear infinite}
+.hint{position:absolute;bottom:7px;width:100%;text-align:center;font-size:11px;color:#bee1dc}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}.action{min-height:48px;border:1px solid var(--line);border-radius:18px;background:rgba(0,47,39,.66);color:#ecfaf7;font:500 13px Tahoma;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}.action:active{transform:scale(.98);background:#00644e}.single{grid-column:1/-1;width:62%;justify-self:center}
+.info{margin-top:14px;min-height:116px;border:1px solid #00cd9d80;border-radius:24px;background:#0018149e;padding:12px 16px}.info-title{font-size:15px;font-weight:700;color:var(--cyan);margin-bottom:8px}.info-data{font-size:12px;line-height:2;color:#f0fffb}.muted{color:#a6c5bd}
+.toast{position:absolute;left:50%;bottom:145px;transform:translate(-50%,12px);padding:10px 15px;border:1px solid #00dcb45c;border-radius:14px;background:#001412f2;font-size:12px;opacity:0;transition:.2s;white-space:nowrap;pointer-events:none}.toast.show{opacity:1;transform:translate(-50%,0)}
+@keyframes spin{to{transform:rotate(335deg)}}@keyframes breathe{from{opacity:.55;transform:scale(.92)}to{opacity:1;transform:scale(1.08)}}
+@media(min-width:520px){body{padding:24px;background:#07110f}.phone{height:min(844px,calc(100svh - 48px));border-radius:30px;border:1px solid #64dcca2e;box-shadow:0 25px 90px #0009}}
+@media(max-height:720px){.phone{min-height:620px}.orb-area{min-height:190px}.info{min-height:100px;margin-top:10px}.actions{gap:7px}.action{min-height:44px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style></head>
+<body><main class="phone" aria-label="پیش‌نمایش رابط کاربری رهگذر VPN">
+<div class="statusbar"><span>7:40</span><span>◈ ▰ ▰ ▰</span></div>
+<section class="content">
+<div class="status" id="status">● رهگذر آماده است</div>
+<div class="orb-area"><div class="orb" id="orb" role="button" tabindex="0" aria-label="تغییر وضعیت نمایشی اتصال"><div class="glow"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div><div class="hint" id="hint">برای اتصال، گوی مرکزی را لمس کنید</div></div>
+<div class="actions">
+<button class="action" data-msg="اسکن نمایشی انجام شد">⌕ اسکن و بررسی اتصال</button><button class="action" data-msg="فهرست سرورها در نسخه نمایشی است">▦ انتخاب سرور</button>
+<button class="action" data-msg="تست سرعت نمایشی است و به شبکه وصل نمی‌شود">↯ تست سرعت</button><button class="action" id="auto">⟳ اتصال خودکار</button>
+<button class="action single" data-msg="بخش تنظیمات در این پیش‌نمایش نمایشی است">⚙ تنظیمات</button>
+</div>
+<section class="info"><div class="info-title">اطلاعات اتصال</div><div class="info-data" id="info">وضعیت: <span class="muted">قطع</span>　 مدت اتصال: <span class="muted">00:00:00</span><br>سرور: <span class="muted">انتخاب نشده</span><br>Ping: <span class="muted">—</span></div></section>
+</section><div class="toast" id="toast" role="status"></div></main>
+<script>
+const statusEl=document.getElementById('status'),hint=document.getElementById('hint'),info=document.getElementById('info'),toast=document.getElementById('toast');let connected=false,timer;
+function message(s){toast.textContent=s;toast.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>toast.classList.remove('show'),2100)}
+function toggle(){connected=!connected;statusEl.textContent=connected?'● اتصال نمایشی برقرار شد':'● رهگذر آماده است';statusEl.style.color=connected?'#00f0a2':'#00ded0';hint.textContent=connected?'برای قطع اتصال، گوی مرکزی را لمس کنید':'برای اتصال، گوی مرکزی را لمس کنید';info.innerHTML=connected?'وضعیت: <span class="muted">متصل (نمایشی)</span>　 مدت اتصال: <span class="muted">00:00:01</span><br>سرور: <span class="muted">نمونه نمایشی</span><br>Ping: <span class="muted">—</span>':'وضعیت: <span class="muted">قطع</span>　 مدت اتصال: <span class="muted">00:00:00</span><br>سرور: <span class="muted">انتخاب نشده</span><br>Ping: <span class="muted">—</span>';message(connected?'این فقط تغییر وضعیت ظاهری است؛ VPN واقعی وصل نشده.':'اتصال نمایشی قطع شد')}
+document.getElementById('orb').addEventListener('click',toggle);document.getElementById('orb').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}});
+document.querySelectorAll('[data-msg]').forEach(b=>b.addEventListener('click',()=>message(b.dataset.msg)));
+document.getElementById('auto').addEventListener('click',()=>message('انتخاب خودکار در نسخه نمایشی شبیه‌سازی شد'));
+</script></body></html>
