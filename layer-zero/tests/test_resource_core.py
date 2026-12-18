@@ -56,7 +56,17 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(assess([resource(measured_at=NOW+1)], 1, NOW).rejected["gw-1"], "MEASUREMENT_FROM_FUTURE")
 
     def test_zero_capacity_is_rejected(self):
-        self.assertEqual(assess([resource(capacity_mbps=0)], 1, NOW).rejected["gw-1"], "NO_MEASURED_CAPACITY")
+        self.assertEqual(assess([resource(capacity_mbps=0)], 1, NOW).rejected["gw-1"], "INVALID_CAPACITY")
+
+    def test_non_finite_capacity_is_rejected(self):
+        for capacity in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(capacity=capacity):
+                self.assertEqual(assess([resource(capacity_mbps=capacity)], 1, NOW).rejected["gw-1"], "INVALID_CAPACITY")
+
+    def test_non_finite_demand_is_rejected(self):
+        for demand in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(demand=demand), self.assertRaises(ValueError):
+                assess([resource()], demand, NOW)
 
     def test_negative_demand_rejected(self):
         with self.assertRaises(ValueError):
@@ -75,13 +85,21 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(result.effective_capacity_mbps, 10)
         self.assertEqual(result.status, Status.PARTIAL_CAPACITY)
 
-    def test_duplicate_resource_id_is_rejected(self):
+    def test_all_duplicate_ids_are_rejected(self):
         result = assess([resource(), resource(capacity_mbps=99)], 1, NOW)
         self.assertEqual(result.rejected["gw-1"], "DUPLICATE_RESOURCE_ID")
-        self.assertEqual(result.effective_capacity_mbps, 10)
+        self.assertEqual(result.eligible_ids, ())
+        self.assertEqual(result.effective_capacity_mbps, 0)
+
+    def test_missing_resource_id_is_rejected(self):
+        result = assess([resource(resource_id=" ")], 1, NOW)
+        self.assertEqual(result.rejected["<invalid-resource-0>"], "RESOURCE_ID_MISSING")
 
     def test_missing_upstream_identity_is_rejected(self):
         self.assertEqual(assess([resource(upstream_id=" ")], 1, NOW).rejected["gw-1"], "UPSTREAM_ID_MISSING")
+
+    def test_negative_measurement_ttl_is_rejected(self):
+        self.assertEqual(assess([resource(measurement_ttl_seconds=-1)], 1, NOW).rejected["gw-1"], "INVALID_MEASUREMENT_TTL")
 
     def test_exact_capacity_is_ready(self):
         self.assertEqual(assess([resource()], 10, NOW).status, Status.READY)
