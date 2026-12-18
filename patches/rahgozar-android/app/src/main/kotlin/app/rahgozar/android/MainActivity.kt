@@ -608,7 +608,7 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "Server scan stopped. Found ${found.size} profiles so far.", Toast.LENGTH_LONG).show()
                     } else {
                         serverUris = found
-                        selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second
+                        selectedLatency = measured.firstOrNull { it.first == selectedUri }?.second?.takeIf { it >= 0L }
                         state = if (isVpnTransportActive()) UiState.ON else UiState.OFF
                         renderState()
                         when {
@@ -709,7 +709,7 @@ class MainActivity : Activity() {
                 val ordered = if (autoSelectBest) {
                     AdaptiveConnectionPlanner.rank(
                         candidates = candidates,
-                        tcpLatencyMs = measured.toMap(),
+                        tcpLatencyMs = measured.filter { it.second >= 0L }.toMap(),
                         health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
                         selectedUri = selectedUri
                     ).take(MAX_CONNECTION_ATTEMPTS)
@@ -729,7 +729,7 @@ class MainActivity : Activity() {
                         ServerHealthRegistry.ledger.recordSuccess(uri, networkContext = currentNetworkContextKey())
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
-                        successLatency = measured.firstOrNull { it.first == uri }?.second
+                        successLatency = measured.firstOrNull { it.first == uri }?.second?.takeIf { it >= 0L }
                         val fallbacks = ordered.drop(index + 1)
                         val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
