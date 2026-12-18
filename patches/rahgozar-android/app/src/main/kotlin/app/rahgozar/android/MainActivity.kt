@@ -720,12 +720,16 @@ class MainActivity : Activity() {
                 }
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
+                Log.i("RahgozarConnect", "Starting batch: candidates=${candidates.size}, measured=${measured.size}, attempts=${ordered.size}")
                 for ((index, uri) in ordered.withIndex()) {
+                    val attemptStartedAt = System.nanoTime()
+                    val profileType = uri.substringBefore("://", "unknown").lowercase()
                     runOnUiThread {
                         setStatus(UiState.CONNECTING, "Testing server ${index + 1} of ${ordered.size}…")
                     }
+                    Log.i("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} started; scheme=$profileType")
                     startVpn(uri)
-                    if (awaitTunnel(12_000)) {
+                    if (awaitTunnel(8_000)) {
                         ServerHealthRegistry.ledger.recordSuccess(uri, networkContext = currentNetworkContextKey())
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
@@ -740,13 +744,21 @@ class MainActivity : Activity() {
                         startService(intent)
                         break
                     }
+                    val elapsedMs = (System.nanoTime() - attemptStartedAt) / 1_000_000L
+                    Log.w("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} failed after ${elapsedMs}ms; engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
                     ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
-                if (success == null) failure = "Connection not verified. Engine: ${RahgozarVpnService.lastStatus}; network: ${RahgozarVpnService.lastDiagnosisSummary}"
+                if (success == null) {
+                    failure = "Connection not verified. Engine: ${RahgozarVpnService.lastStatus}; network: ${RahgozarVpnService.lastDiagnosisSummary}"
+                    Log.e("RahgozarConnect", "All ${ordered.size} attempts failed; final engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
+                } else {
+                    Log.i("RahgozarConnect", "Connection verified after ${ordered.indexOf(success) + 1} attempt(s)")
+                }
             } catch (e: Exception) {
                 failure = e.message ?: "Connection error"
+                Log.e("RahgozarConnect", "Connection batch aborted", e)
             } finally {
                 runOnUiThread {
                     if (activityDestroyed) {
