@@ -695,6 +695,10 @@ class MainActivity : Activity() {
             var success: String? = null
             var failure: String? = null
             var successLatency: Long? = null
+            // Preserve the last real engine/tunnel failure before stopVpn() resets
+            // the service status to "متوقف". Otherwise the UI hides the root cause.
+            var lastEngineFailure: String? = null
+            var lastTunnelFailure: String? = null
             try {
                 val candidates = if (serverUris.isNotEmpty()) {
                     val chosen = selectedUri
@@ -745,14 +749,19 @@ class MainActivity : Activity() {
                         break
                     }
                     val elapsedMs = (System.nanoTime() - attemptStartedAt) / 1_000_000L
-                    Log.w("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} failed after ${elapsedMs}ms; engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
+                    // Snapshot diagnostics before ACTION_STOP changes the status.
+                    lastEngineFailure = RahgozarVpnService.lastStatus
+                    lastTunnelFailure = RahgozarVpnService.lastDiagnosisSummary
+                    Log.w("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} failed after ${elapsedMs}ms; engine=${lastEngineFailure}; tunnel=${lastTunnelFailure}")
                     ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this@MainActivity)
                     stopVpn()
                 }
                 if (success == null) {
-                    failure = "Connection not verified. Engine: ${RahgozarVpnService.lastStatus}; network: ${RahgozarVpnService.lastDiagnosisSummary}"
-                    Log.e("RahgozarConnect", "All ${ordered.size} attempts failed; final engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
+                    val engineFailure = lastEngineFailure ?: RahgozarVpnService.lastStatus
+                    val tunnelFailure = lastTunnelFailure ?: RahgozarVpnService.lastDiagnosisSummary
+                    failure = "Connection not verified. Engine: $engineFailure; network: $tunnelFailure"
+                    Log.e("RahgozarConnect", "All ${ordered.size} attempts failed; final engine=$engineFailure; tunnel=$tunnelFailure")
                 } else {
                     Log.i("RahgozarConnect", "Connection verified after ${ordered.indexOf(success) + 1} attempt(s)")
                 }
