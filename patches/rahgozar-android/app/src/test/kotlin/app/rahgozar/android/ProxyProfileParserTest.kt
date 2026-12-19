@@ -135,4 +135,23 @@ class ProxyProfileParserTest {
             ProxyProfileParser.parse("naive+https://u:p@edge.example:443?extra-headers=not-a-header")
         }
     }
+
+    @Test
+    fun normalizesHtmlEscapedRealityFeedEntriesPublishedAsShadowsocks() {
+        val candidate = "ss://11111111-1111-4111-8111-111111111111@edge.example:443/?type=tcp&amp;encryption=none&amp;security=reality&amp;pbk=publicKey&amp;sid=abcd"
+        val normalized = ServerScanSupport.normalizeCandidate(candidate)
+        assertTrue(normalized.startsWith("vless://"))
+        val profile = ProxyProfileParser.parse(normalized)
+        assertEquals("vless", profile.type)
+        assertEquals("edge.example", profile.server)
+        assertEquals("publicKey", profile.realityPublicKey)
+        assertEquals("abcd", profile.realityShortId)
+    }
+
+    @Test
+    fun leavesGenuineShadowsocksEntriesUnchanged() {
+        val candidate = "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ=@edge.example:8388"
+        assertEquals(candidate, ServerScanSupport.normalizeCandidate(candidate))
+        assertEquals("shadowsocks", ProxyProfileParser.parse(candidate).type)
+    }
 }
