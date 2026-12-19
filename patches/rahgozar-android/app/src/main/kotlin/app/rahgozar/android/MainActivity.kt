@@ -902,8 +902,16 @@ class MainActivity : Activity() {
     }
 
     private fun stopVpn() {
+        // Do not start the next candidate while the previous native engine is still releasing TUN.
+        RahgozarVpnService.lastStatus = "Stopping VPN service"
         startService(Intent(this, RahgozarVpnService::class.java).setAction(RahgozarVpnService.ACTION_STOP))
-        Thread.sleep(600)
+        val deadline = System.currentTimeMillis() + 4_000L
+        while (RahgozarVpnService.lastStatus != "متوقف" && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100L)
+        }
+        if (RahgozarVpnService.lastStatus != "متوقف") {
+            Log.w("RahgozarConnect", "VPN service stop acknowledgement timed out; next candidate may be delayed")
+        }
     }
 
     private fun awaitTunnel(timeoutMs: Long): Boolean {
