@@ -70,13 +70,20 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             Log.i(TAG, "Starting libbox service with generated outbound")
             server.startOrReloadService(config, OverrideOptions())
             Log.i(TAG, "libbox startOrReloadService returned successfully")
-        } catch (e: Exception) {
-            Log.e(TAG, "libbox service startup failed; scheme=$scheme", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "libbox service startup failed; scheme=$scheme; type=${t.javaClass.name}; message=${t.message ?: "<empty>"}")
+            var cause: Throwable? = t.cause
+            var depth = 0
+            while (cause != null && depth++ < 8) {
+                Log.e(TAG, "libbox startup cause[$depth]: ${cause.javaClass.name}: ${cause.message ?: "<empty>"}")
+                cause = cause.cause
+            }
+            Log.e(TAG, "libbox startup stack:\\n${Log.getStackTraceString(t)}")
             runCatching { server.closeService() }
             runCatching { server.close() }
             commandServer = null
             activeConfig = null
-            throw e
+            throw t
         }
     }
 
@@ -219,6 +226,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     }
 
     override fun openTun(options: TunOptions): Int {
+        Log.i(TAG, "openTun called; mtu=${options.mtu}; autoRoute=${options.autoRoute}; dnsMode=${options.dnsMode}")
         val builder = vpn.Builder().setSession("Rahgozar").setMtu(options.mtu)
         val v4 = options.inet4Address
         var hasV4Address = false
