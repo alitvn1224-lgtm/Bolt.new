@@ -22,13 +22,22 @@ internal data class SingBoxDnsSettings(
 
 /**
  * sing-box 1.14+ DNS configuration.
- * Local DNS is only for proxy-endpoint bootstrap; ordinary DNS uses DoH via
- * the proxy to avoid exposing application DNS requests to the access network.
+ * Direct DoH is used only for proxy-endpoint bootstrap so domain-based
+ * profiles can resolve even when the access network filters system DNS.
+ * Ordinary application DNS remains encrypted through the proxy.
  */
 internal object SingBoxDnsConfig {
     fun settings() = SingBoxDnsSettings(
         servers = listOf(
-            SingBoxDnsServer(type = "local", tag = "dns-bootstrap"),
+            SingBoxDnsServer(
+                type = "https",
+                tag = "dns-bootstrap",
+                server = "1.1.1.1",
+                serverPort = 443,
+                path = "/dns-query",
+                tlsServerName = "cloudflare-dns.com",
+                detour = "direct"
+            ),
             SingBoxDnsServer(
                 type = "https",
                 tag = "dns-remote",
