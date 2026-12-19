@@ -33,6 +33,52 @@ cat > /tmp/sing-box-ci-server.json <<JSON
 JSON
 
 "$SING_BOX" check -c /tmp/sing-box-ci-server.json
+
+# Validate the same client-side DNS, route, TUN and VLESS structure generated
+# by SingBoxEngine before attempting Android startup.
+cat > /tmp/sing-box-ci-client.json <<JSON
+{
+  "log": {"level": "debug"},
+  "dns": {
+    "servers": [
+      {
+        "type": "https", "tag": "dns-bootstrap", "server": "1.1.1.1",
+        "server_port": 443, "path": "/dns-query",
+        "tls": {"enabled": true, "server_name": "cloudflare-dns.com"},
+        "detour": "direct"
+      },
+      {
+        "type": "https", "tag": "dns-remote", "server": "1.1.1.1",
+        "server_port": 443, "path": "/dns-query",
+        "tls": {"enabled": true, "server_name": "cloudflare-dns.com"},
+        "detour": "proxy"
+      }
+    ],
+    "final": "dns-remote",
+    "timeout": "5s",
+    "cache_capacity": 4096
+  },
+  "inbounds": [{
+    "type": "tun", "tag": "tun-in", "interface_name": "rahgozar0",
+    "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+    "mtu": 1400, "auto_route": true, "strict_route": true, "stack": "system"
+  }],
+  "outbounds": [
+    {
+      "type": "vless", "tag": "proxy", "server": "10.0.2.2.nip.io",
+      "server_port": 23456, "uuid": "$UUID", "packet_encoding": "xudp"
+    },
+    {"type": "direct", "tag": "direct"},
+    {"type": "block", "tag": "block"}
+  ],
+  "route": {
+    "final": "proxy",
+    "auto_detect_interface": true,
+    "default_domain_resolver": "dns-bootstrap"
+  }
+}
+JSON
+"$SING_BOX" check -c /tmp/sing-box-ci-client.json
 "$SING_BOX" run -c /tmp/sing-box-ci-server.json > /tmp/sing-box-ci-server.log 2>&1 &
 SERVER_PID=$!
 ADB_LOGCAT_PID=""
