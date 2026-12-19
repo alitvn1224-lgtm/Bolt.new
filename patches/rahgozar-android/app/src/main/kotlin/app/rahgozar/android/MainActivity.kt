@@ -690,6 +690,10 @@ class MainActivity : Activity() {
         if (!busy.compareAndSet(false, true)) return
         val permission = VpnService.prepare(this)
         if (permission != null) {
+            if (isCiRemoteMode()) {
+                Log.e("RahgozarConnect", "RAHGOZAR_REMOTE_E2E_NO_ROUTE result=VPN permission was not pre-authorized in CI")
+                return
+            }
             pendingAutoConnect = true
             @Suppress("DEPRECATION")
             startActivityForResult(permission, REQ_VPN)
