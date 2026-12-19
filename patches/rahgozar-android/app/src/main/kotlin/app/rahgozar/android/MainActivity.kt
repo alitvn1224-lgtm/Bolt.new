@@ -952,7 +952,7 @@ class MainActivity : Activity() {
         // Public subscription feeds can grow very large. Never read an unbounded
         // response into memory: that previously allowed a scan/connect tap to
         // exhaust the Android app process and appear as a generic app crash.
-        val executor = Executors.newFixedThreadPool(minOf(5, sources.size))
+        val executor = Executors.newFixedThreadPool(minOf(12, sources.size))
         try {
             val tasks = sources.map { source ->
                 Callable {
@@ -993,7 +993,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val results = executor.invokeAll(tasks, 12, TimeUnit.SECONDS)
+            val results = executor.invokeAll(tasks, 15, TimeUnit.SECONDS)
             val found = LinkedHashSet<String>()
             results.forEach { future ->
                 if (!future.isCancelled) runCatching { found.addAll(future.get()) }
