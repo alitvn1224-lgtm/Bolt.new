@@ -163,8 +163,11 @@ jobs:
             curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-amd64.tar.gz" -o /tmp/sing-box-ci.tar.gz
             mkdir -p /tmp/sing-box-ci
             tar -xzf /tmp/sing-box-ci.tar.gz -C /tmp/sing-box-ci
-            SING_BOX="$(find /tmp/sing-box-ci -type f -name sing-box -print -quit)"
+            echo "Extracted sing-box release contents:"
+            find /tmp/sing-box-ci -maxdepth 3 -print | head -40
+            SING_BOX="$(find /tmp/sing-box-ci \\( -name sing-box -o -name 'sing-box-*' \\) -print -quit)"
             test -n "$SING_BOX"
+            test -e "$SING_BOX"
             chmod +x "$SING_BOX"
             UUID="11111111-1111-4111-8111-111111111111"
             cat > /tmp/sing-box-ci-server.json <<JSON
