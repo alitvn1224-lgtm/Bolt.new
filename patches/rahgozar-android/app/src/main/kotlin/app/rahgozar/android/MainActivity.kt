@@ -3,6 +3,7 @@ package app.rahgozar.android
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.graphics.*
 import android.net.ConnectivityManager
@@ -829,7 +830,7 @@ class MainActivity : Activity() {
     private var ciRemoteAutoConnectStarted = false
 
     private fun isCiRemoteMode(): Boolean =
-        BuildConfig.DEBUG && intent.getBooleanExtra("ci_remote_autoconnect", false)
+        (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent.getBooleanExtra("ci_remote_autoconnect", false)
 
     private fun maybeStartCiRemoteAutoConnect() {
         if (!isCiRemoteMode() || ciRemoteAutoConnectStarted) return
