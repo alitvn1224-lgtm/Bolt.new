@@ -138,7 +138,7 @@ class ProxyProfileParserTest {
 
     @Test
     fun normalizesHtmlEscapedRealityFeedEntriesPublishedAsShadowsocks() {
-        val candidate = "ss://11111111-1111-4111-8111-111111111111@edge.example:443/?type=tcp&amp;encryption=none&amp;security=reality&amp;pbk=publicKey&amp;sid=abcd"
+        val candidate = "ss://11111111-1111-4111-8111-111111111111@edge.example:443/?type=tcp&amp;security=reality&amp;pbk=publicKey&amp;sid=abcd"
         val normalized = ServerScanSupport.normalizeCandidate(candidate)
         assertTrue(normalized.startsWith("vless://"))
         val profile = ProxyProfileParser.parse(normalized)
