@@ -4,6 +4,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import android.net.Network
+import android.util.Log
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -44,6 +45,13 @@ internal object NetworkPathProbe {
             if (remaining(deadline) <= 0) break
             val trace = probe(canary, deadline, network)
             traces += trace
+            Log.i(
+                "RahgozarProbe",
+                "canary=${canary.host} dns=${trace.dnsResolved} poison=${trace.dnsPoisoningSuspected} " +
+                    "tcp=${trace.tcpConnected} tls=${trace.tlsHandshakeCompleted} " +
+                    "http=${trace.httpStatusCode} block=${trace.httpBlockPageDetected} " +
+                    "route=${if (network == null) "active-vpn" else "underlying-network"}"
+            )
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
                 trace.tlsHandshakeCompleted == true &&
