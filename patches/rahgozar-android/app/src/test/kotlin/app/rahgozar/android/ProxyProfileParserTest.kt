@@ -53,6 +53,19 @@ class ProxyProfileParserTest {
     }
 
     @Test
+    fun parsesPublishedHysteria2Ipv6SubscriptionProfile() {
+        val profile = ProxyProfileParser.parse(
+            "hysteria2://dongtaiwang.com@[2001:bc8:32d7:17b::10]:22000?insecure=1&sni=www.microsoft.com"
+        )
+        assertEquals("hysteria2", profile.type)
+        assertEquals("2001:bc8:32d7:17b::10", profile.server)
+        assertEquals(22000, profile.port)
+        assertEquals("dongtaiwang.com", profile.password)
+        assertEquals("www.microsoft.com", profile.serverName)
+        assertTrue(profile.allowInsecure)
+    }
+
+    @Test
     fun parsesSip002ShadowsocksCredentials() {
         val credentials = Base64.getEncoder().encodeToString("chacha20-ietf-poly1305:password".toByteArray())
         val profile = ProxyProfileParser.parse("ss://$credentials@ss.example:8388")
