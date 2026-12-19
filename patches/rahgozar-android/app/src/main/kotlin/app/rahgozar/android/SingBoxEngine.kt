@@ -209,7 +209,11 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         }.toString()
     }
     override fun usePlatformAutoDetectInterfaceControl() = true
-    override fun autoDetectInterfaceControl(fd: Int) { if (!vpn.protect(fd)) Log.w(TAG, "protect(fd) failed") }
+    override fun autoDetectInterfaceControl(fd: Int) {
+        // If this socket is not excluded from the VPN, the proxy's own
+        // connection can be routed back into its TUN and deadlock.
+        check(vpn.protect(fd)) { "Android نتوانست سوکت خروجی sing-box را از تونل VPN مستثنا کند" }
+    }
 
     override fun openTun(options: TunOptions): Int {
         val builder = vpn.Builder().setSession("Rahgozar").setMtu(options.mtu)
@@ -337,6 +341,11 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         for (network in manager.allNetworks) {
             val linkProperties = manager.getLinkProperties(network) ?: continue
             val capabilities = manager.getNetworkCapabilities(network) ?: continue
+            // Never hand the VPN's own TUN back to sing-box as a physical
+            // interface; doing so can make auto-detection select a loop route.
+            if (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) continue
             val name = linkProperties.interfaceName ?: continue
             val systemInterface = systemInterfaces.find { it.name == name } ?: continue
             val item = LibboxNetworkInterface()
