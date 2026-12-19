@@ -1,0 +1,113 @@
+package app.rahgozar.android
+
+import android.app.Activity
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import kotlin.concurrent.thread
+
+/**
+ * Debug-only end-to-end harness. CI supplies a local VLESS server and a test
+ * profile; this activity grants VPN consent, starts the real service, and
+ * verifies HTTPS traffic while Android reports VPN as the active transport.
+ */
+class VpnE2eTestActivity : Activity() {
+    private var serverUri: String = ""
+    @Volatile private var testStarted = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        serverUri = intent.getStringExtra(EXTRA_SERVER_URI).orEmpty()
+        if (serverUri.isBlank()) {
+            finishWithFailure("Missing server_uri test extra")
+            return
+        }
+
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) {
+            Log.i(TAG, "Waiting for Android VPN consent")
+            startActivityForResult(permissionIntent, REQUEST_VPN)
+        } else {
+            startTest()
+        }
+    }
+
+    @Deprecated("Used by this debug-only system VPN consent harness")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_VPN) return
+        if (resultCode == RESULT_OK) startTest()
+        else finishWithFailure("Android VPN consent was not granted")
+    }
+
+    private fun startTest() {
+        if (testStarted) return
+        testStarted = true
+        try {
+            val serviceIntent = Intent(this, RahgozarVpnService::class.java).apply {
+                action = RahgozarVpnService.ACTION_START
+                putExtra(RahgozarVpnService.EXTRA_SERVER_URI, serverUri)
+            }
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+            Log.i(TAG, "Started RahgozarVpnService with local VLESS test endpoint")
+        } catch (error: Exception) {
+            finishWithFailure("Could not start VPN service: ${error.message}")
+            return
+        }
+
+        thread(name = "rahgozar-e2e-verifier") {
+            val deadline = System.currentTimeMillis() + 60_000L
+            var lastResult = "Android VPN transport has not become active"
+            while (System.currentTimeMillis() < deadline) {
+                val vpnActive = runCatching {
+                    val manager = getSystemService(ConnectivityManager::class.java)
+                    val network = manager.activeNetwork ?: return@runCatching false
+                    manager.getNetworkCapabilities(network)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                }.getOrDefault(false)
+
+                if (vpnActive) {
+                    val diagnosis = runCatching { TunnelHealthProbe.diagnose(8_000) }.getOrNull()
+                    if (diagnosis?.healthy == true) {
+                        Log.i(TAG, "RAHGOZAR_E2E_PASS: VPN active and HTTPS canaries passed through the VLESS tunnel")
+                        stopVpnService()
+                        runOnUiThread { setResult(RESULT_OK); finish() }
+                        return@thread
+                    }
+                    lastResult = diagnosis?.failures?.joinToString()
+                        ?: "Tunnel health probe did not return a diagnosis"
+                } else {
+                    lastResult = "Android active network is not TRANSPORT_VPN; engine=${RahgozarVpnService.lastStatus}"
+                }
+                try { Thread.sleep(750L) } catch (_: InterruptedException) { break }
+            }
+            finishWithFailure(lastResult)
+        }
+    }
+
+    private fun finishWithFailure(reason: String) {
+        Log.e(TAG, "RAHGOZAR_E2E_FAIL: $reason; engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
+        stopVpnService()
+        runOnUiThread { setResult(RESULT_CANCELED); finish() }
+    }
+
+    private fun stopVpnService() {
+        runCatching {
+            startService(
+                Intent(this, RahgozarVpnService::class.java)
+                    .setAction(RahgozarVpnService.ACTION_STOP)
+            )
+        }.onFailure { Log.w(TAG, "Could not stop E2E VPN service", it) }
+    }
+
+    companion object {
+        const val EXTRA_SERVER_URI = "server_uri"
+        private const val REQUEST_VPN = 931
+        private const val TAG = "RahgozarE2E"
+    }
+}
