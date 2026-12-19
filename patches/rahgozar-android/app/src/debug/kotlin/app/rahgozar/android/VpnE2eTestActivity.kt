@@ -36,10 +36,22 @@ class VpnE2eTestActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The system VPN confirmation can recreate/resume a translucent test
+        // activity without reliably delivering the legacy result callback.
+        // Re-check the actual grant state on resume; startTest is idempotent.
+        if (!testStarted && serverUri.isNotBlank() && VpnService.prepare(this) == null) {
+            Log.i(TAG, "VPN permission is available on resume; starting E2E service")
+            startTest()
+        }
+    }
+
     @Deprecated("Used by this debug-only system VPN consent harness")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_VPN) return
+        Log.i(TAG, "VPN consent activity result=$resultCode")
         if (resultCode == RESULT_OK) startTest()
         else finishWithFailure("Android VPN consent was not granted")
     }
