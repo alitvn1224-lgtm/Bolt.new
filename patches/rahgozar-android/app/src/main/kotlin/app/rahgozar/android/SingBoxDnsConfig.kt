@@ -30,16 +30,16 @@ internal object SingBoxDnsConfig {
     fun settings() = SingBoxDnsSettings(
         servers = listOf(
             // Bootstrap endpoint names through literal-IP DoH over the physical
-            // network. Explicit direct detour prevents a proxy/DNS bootstrap loop
-            // while keeping endpoint DNS encrypted on filtered access networks.
+            // network. New sing-box DNS transports use direct routing by default;
+            // do not set detour="direct" because an empty direct outbound cannot
+            // be used as an explicit DNS detour in sing-box 1.14.
             SingBoxDnsServer(
                 type = "https",
                 tag = "dns-bootstrap",
                 server = "1.1.1.1",
                 serverPort = 443,
                 path = "/dns-query",
-                tlsServerName = "cloudflare-dns.com",
-                detour = "direct"
+                tlsServerName = "cloudflare-dns.com"
             ),
             SingBoxDnsServer(
                 type = "https",
