@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep this in one file: the emulator action executes script commands in separate shells.
 # Run a real VLESS server on the GitHub runner. Android emulator reaches the
 # host through 10.0.2.2. This exercises the actual VpnService TUN, libbox,
 # protected outbound socket, VLESS handshake, DNS and HTTPS traffic.
