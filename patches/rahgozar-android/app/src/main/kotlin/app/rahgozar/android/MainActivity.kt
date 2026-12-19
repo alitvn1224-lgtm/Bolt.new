@@ -736,9 +736,14 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         setStatus(UiState.CONNECTING, "Testing server ${index + 1} of ${ordered.size}…")
                     }
-                    Log.i("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} started; scheme=$profileType")
+                    val tunnelTimeoutMs = if (profileType in setOf("hysteria2", "hy2", "tuic", "naive+quic")) {
+                        15_000L
+                    } else {
+                        10_000L
+                    }
+                    Log.i("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} started; scheme=$profileType; timeout=${tunnelTimeoutMs}ms")
                     startVpn(uri)
-                    if (awaitTunnel(8_000)) {
+                    if (awaitTunnel(tunnelTimeoutMs)) {
                         ServerHealthRegistry.ledger.recordSuccess(uri, networkContext = currentNetworkContextKey())
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
