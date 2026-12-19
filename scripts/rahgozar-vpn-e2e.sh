@@ -6,6 +6,11 @@ set -euo pipefail
 # host through 10.0.2.2. This exercises the actual VpnService TUN, libbox,
 # protected outbound socket, VLESS handshake, DNS and HTTPS traffic.
 
+curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-amd64.tar.gz" -o /tmp/sing-box-ci.tar.gz
+mkdir -p /tmp/sing-box-ci
+tar -xzf /tmp/sing-box-ci.tar.gz -C /tmp/sing-box-ci
+find /tmp/sing-box-ci -maxdepth 3 -print | head -40
+
 SING_BOX="/tmp/sing-box-ci/sing-box-1.14.7-linux-amd64/sing-box"
 ls -l "$SING_BOX"
 test -f "$SING_BOX"
