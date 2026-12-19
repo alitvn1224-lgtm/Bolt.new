@@ -35,8 +35,7 @@ internal object SingBoxDnsConfig {
                 server = "1.1.1.1",
                 serverPort = 443,
                 path = "/dns-query",
-                tlsServerName = "cloudflare-dns.com",
-                detour = "direct"
+                tlsServerName = "cloudflare-dns.com"
             ),
             SingBoxDnsServer(
                 type = "https",
