@@ -395,6 +395,6 @@ class RahgozarVpnService : VpnService() {
         const val EXTRA_FALLBACKS = "fallbacks"
         @Volatile var lastStatus = "بیکار"
         @Volatile var lastDiagnosisSummary = "هنوز بررسی نشده"
-        @Volatile var lastDiagnosisSnapshot = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
+        @Volatile internal var lastDiagnosisSnapshot = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     }
 }
