@@ -116,7 +116,7 @@ fi
 for attempt in $(seq 1 100); do
   if grep -q "RAHGOZAR_E2E_PASS" /tmp/rahgozar-full-logcat.log; then
     echo "Real VLESS-to-HTTPS VPN end-to-end test passed."
-    grep -E "RahgozarE2E|SingBoxEngine|libbox|AndroidRuntime|VpnService" /tmp/rahgozar-full-logcat.log | tail -n 250 || true
+    grep -E "RahgozarE2E|RahgozarProbe|RahgozarFeeds|RahgozarConnect|SingBoxEngine|libbox|AndroidRuntime|VpnService" /tmp/rahgozar-full-logcat.log | tail -n 250 || true
     # Exercise the production feed -> ranking -> real VPN tunnel path with
     # a bounded number of live public-node attempts. This is diagnostic only:
     # local tunnel correctness above remains the gating E2E assertion.
@@ -132,7 +132,7 @@ for attempt in $(seq 1 100); do
       fi
       sleep 1
     done
-    grep -E "RAHGOZAR_REMOTE_E2E|RahgozarConnect|RahgozarSingBox|RahgozarVpnService|AndroidRuntime" /tmp/rahgozar-full-logcat.log | tail -n 300 || true
+    grep -E "RAHGOZAR_REMOTE_E2E|RahgozarConnect|RahgozarFeeds|RahgozarProbe|RahgozarSingBox|RahgozarVpnService|AndroidRuntime" /tmp/rahgozar-full-logcat.log | tail -n 300 || true
     adb shell pidof app.rahgozar
     if adb logcat -d -v threadtime | grep -E "FATAL EXCEPTION|Fatal signal [0-9]+"; then
       exit 1
