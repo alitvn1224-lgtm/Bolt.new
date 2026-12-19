@@ -29,7 +29,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         val config = buildConfig(serverUri)
         Log.i(TAG, "Outbound config generated; scheme=$scheme; chars=${config.length}")
         if (serverUri.contains("#ci-e2e")) {
-            Log.d(TAG, "CI end-to-end sing-box config: $config")
+            Log.i(TAG, "CI end-to-end sing-box config: $config")
         }
         val work = File(service.filesDir, "singbox").apply {
             check(isDirectory || mkdirs()) { "Cannot create sing-box working directory" }
