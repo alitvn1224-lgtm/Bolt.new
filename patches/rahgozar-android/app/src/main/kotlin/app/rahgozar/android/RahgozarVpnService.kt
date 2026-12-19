@@ -97,6 +97,9 @@ class RahgozarVpnService : VpnService() {
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
             )
+            // Begin tunnel verification for every connection, even when the
+            // UI has not yet supplied fallback servers.
+            startMonitor()
         } catch (e: Exception) {
             Log.e(TAG, "VPN start failed", e)
             stopEngineOnly()
@@ -126,7 +129,9 @@ class RahgozarVpnService : VpnService() {
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
-            var intervalMs = 30_000L
+            // Verify a new tunnel shortly after native startup, then back off
+            // to the normal 30-second health-check interval.
+            var intervalMs = 2_000L
             var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning && generation == monitorGeneration.get()) {
                 val deadline = System.currentTimeMillis() + intervalMs
