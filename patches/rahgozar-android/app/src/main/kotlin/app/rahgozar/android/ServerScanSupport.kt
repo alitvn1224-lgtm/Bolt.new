@@ -36,7 +36,7 @@ internal object ServerScanSupport {
     /**
      * Some subscription harvesters HTML-escape query separators and publish
      * VLESS Reality URIs under an "ss://" label. Normalize only the unambiguous
-     * Reality signature (encryption=none + pbk) so genuine Shadowsocks links
+     * Reality signature (security=reality + pbk) so genuine Shadowsocks links
      * continue through the standard parser unchanged.
      */
     internal fun normalizeCandidate(value: String): String {
@@ -46,7 +46,6 @@ internal object ServerScanSupport {
         val lower = decoded.lowercase()
         return if (lower.startsWith("ss://") &&
             lower.contains("security=reality") &&
-            lower.contains("encryption=none") &&
             Regex("""(?:[?&])pbk=""", RegexOption.IGNORE_CASE).containsMatchIn(decoded)
         ) {
             "vless://" + decoded.substringAfter("://")
