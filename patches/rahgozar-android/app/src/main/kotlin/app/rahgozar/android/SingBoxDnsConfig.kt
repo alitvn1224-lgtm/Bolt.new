@@ -29,13 +29,13 @@ internal data class SingBoxDnsSettings(
 internal object SingBoxDnsConfig {
     fun settings() = SingBoxDnsSettings(
         servers = listOf(
+            // The local resolver uses Android's current network DNS for endpoint
+            // bootstrap. A new-format remote DNS server without a detour creates
+            // an empty direct dialer in sing-box 1.14 and cannot be used as a
+            // direct bootstrap transport.
             SingBoxDnsServer(
-                type = "https",
-                tag = "dns-bootstrap",
-                server = "1.1.1.1",
-                serverPort = 443,
-                path = "/dns-query",
-                tlsServerName = "cloudflare-dns.com"
+                type = "local",
+                tag = "dns-bootstrap"
             ),
             SingBoxDnsServer(
                 type = "https",
