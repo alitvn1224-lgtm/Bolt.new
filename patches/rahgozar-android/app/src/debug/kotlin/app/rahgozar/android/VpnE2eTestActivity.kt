@@ -102,8 +102,12 @@ class VpnE2eTestActivity : Activity() {
                         null
                     }
                     if (diagnosis?.healthy == true) {
-                        Log.i(TAG, "RAHGOZAR_E2E_PASS: VPN active and HTTPS canaries passed through the VLESS tunnel")
                         stopVpnService()
+                        if (!waitForVpnStopped()) {
+                            finishWithFailure("Verified tunnel did not release the Android VPN interface after the E2E probe")
+                            return@thread
+                        }
+                        Log.i(TAG, "RAHGOZAR_E2E_PASS: VPN active, HTTPS canaries passed through the VLESS tunnel, and the test VPN was cleanly released")
                         runOnUiThread { setResult(RESULT_OK); finish() }
                         return@thread
                     }
@@ -122,6 +126,21 @@ class VpnE2eTestActivity : Activity() {
         Log.e(TAG, "RAHGOZAR_E2E_FAIL: $reason; engine=${RahgozarVpnService.lastStatus}; tunnel=${RahgozarVpnService.lastDiagnosisSummary}")
         stopVpnService()
         runOnUiThread { setResult(RESULT_CANCELED); finish() }
+    }
+
+    private fun waitForVpnStopped(): Boolean {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            val active = runCatching {
+                val manager = getSystemService(ConnectivityManager::class.java)
+                val network = manager.activeNetwork ?: return@runCatching false
+                manager.getNetworkCapabilities(network)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }.getOrDefault(false)
+            if (!active) return true
+            try { Thread.sleep(100L) } catch (_: InterruptedException) { return false }
+        }
+        return false
     }
 
     private fun stopVpnService() {
