@@ -891,10 +891,10 @@ class MainActivity : Activity() {
     }
 
     private fun startVpn(uri: String) {
-        // Clear a previous attempt's error before the asynchronous service start.
-        // Otherwise awaitTunnel() can reject the new attempt using stale status.
+        // Clear a previous attempt's error and diagnosis before asynchronous startup.
         RahgozarVpnService.lastStatus = "Starting engine for a new server"
         RahgozarVpnService.lastDiagnosisSummary = "Waiting for tunnel verification"
+        RahgozarVpnService.lastDiagnosisSnapshot = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
         val intent = Intent(this, RahgozarVpnService::class.java)
             .setAction(RahgozarVpnService.ACTION_START)
             .putExtra(RahgozarVpnService.EXTRA_SERVER_URI, uri)
