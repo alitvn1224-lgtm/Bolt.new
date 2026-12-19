@@ -246,13 +246,16 @@ internal object NetworkPathProbe {
         worker.start()
         return try {
             Result.success(task.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS))
-        } catch (_: TimeoutException) {
+        } catch (e: TimeoutException) {
             task.cancel(true)
-            null
-        } catch (_: InterruptedException) {
+            // DNS was attempted and did not finish within the allotted budget.
+            // Report a measured failure rather than "unknown", so retry logic
+            // can prefer literal-IP endpoints and alternate resolver paths.
+            Result.failure(e)
+        } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             task.cancel(true)
-            null
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
         }
