@@ -742,26 +742,31 @@ class MainActivity : Activity() {
                 }
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
-                Log.i("RahgozarConnect", "Starting batch: candidates=${candidates.size}, measured=${measured.size}, attempts=${ordered.size}")
-                for ((index, uri) in ordered.withIndex()) {
+                val pending = ordered.toMutableList()
+                var attemptsMade = 0
+                Log.i("RahgozarConnect", "Starting batch: candidates=${candidates.size}, measured=${measured.size}, attempts=${pending.size}")
+                while (pending.isNotEmpty() && attemptsMade < attemptLimit) {
+                    val uri = pending.removeAt(0)
+                    val attemptNumber = attemptsMade + 1
+                    attemptsMade++
                     val attemptStartedAt = System.nanoTime()
                     val profileType = uri.substringBefore("://", "unknown").lowercase()
                     runOnUiThread {
-                        setStatus(UiState.CONNECTING, "Testing server ${index + 1} of ${ordered.size}…")
+                        setStatus(UiState.CONNECTING, "Testing server ${attemptNumber} of ${ordered.size}…")
                     }
                     val tunnelTimeoutMs = if (profileType in setOf("hysteria2", "hy2", "tuic", "naive+quic")) {
                         15_000L
                     } else {
                         10_000L
                     }
-                    Log.i("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} started; scheme=$profileType; timeout=${tunnelTimeoutMs}ms")
+                    Log.i("RahgozarConnect", "Attempt ${attemptNumber}/${ordered.size} started; scheme=$profileType; timeout=${tunnelTimeoutMs}ms")
                     startVpn(uri)
                     if (awaitTunnel(tunnelTimeoutMs)) {
                         ServerHealthRegistry.ledger.recordSuccess(uri, networkContext = currentNetworkContextKey())
                         ServerHealthStore.persist(this@MainActivity)
                         success = uri
                         successLatency = measured.firstOrNull { it.first == uri }?.second?.takeIf { it >= 0L }
-                        val fallbacks = ordered.drop(index + 1)
+                        val fallbacks = pending.toList()
                         val intent = Intent(this, RahgozarVpnService::class.java)
                             .setAction(RahgozarVpnService.ACTION_SET_FALLBACKS)
                             .putStringArrayListExtra(RahgozarVpnService.EXTRA_FALLBACKS, ArrayList(fallbacks))
@@ -775,9 +780,16 @@ class MainActivity : Activity() {
                     // Snapshot diagnostics before ACTION_STOP changes the status.
                     lastEngineFailure = RahgozarVpnService.lastStatus
                     lastTunnelFailure = RahgozarVpnService.lastDiagnosisSummary
-                    Log.w("RahgozarConnect", "Attempt ${index + 1}/${ordered.size} failed after ${elapsedMs}ms; engine=${lastEngineFailure}; tunnel=${lastTunnelFailure}")
+                    Log.w("RahgozarConnect", "Attempt ${attemptNumber}/${ordered.size} failed after ${elapsedMs}ms; engine=${lastEngineFailure}; tunnel=${lastTunnelFailure}")
                     ServerHealthRegistry.ledger.recordFailure(uri, networkContext = currentNetworkContextKey())
                     ServerHealthStore.persist(this@MainActivity)
+                    val diagnosis = RahgozarVpnService.lastDiagnosisSnapshot
+                    if (diagnosis.measurementCoverage >= 0.2 && diagnosis.failures.isNotEmpty() && pending.isNotEmpty()) {
+                        val adapted = InterferenceAwareRoutePlanner.rank(pending, diagnosis, uri)
+                        pending.clear()
+                        pending.addAll(adapted)
+                        Log.i("RahgozarConnect", "Retry order adapted from measured stages: ${diagnosis.failures}")
+                    }
                     stopVpn()
                 }
                 if (success == null) {
@@ -786,7 +798,7 @@ class MainActivity : Activity() {
                     failure = "Connection not verified. Engine: $engineFailure; network: $tunnelFailure"
                     Log.e("RahgozarConnect", "All ${ordered.size} attempts failed; final engine=$engineFailure; tunnel=$tunnelFailure")
                 } else {
-                    Log.i("RahgozarConnect", "Connection verified after ${ordered.indexOf(success) + 1} attempt(s)")
+                    Log.i("RahgozarConnect", "Connection verified after ${attemptsMade} attempt(s)")
                 }
             } catch (e: Exception) {
                 failure = e.message ?: "Connection error"
