@@ -692,6 +692,8 @@ class MainActivity : Activity() {
         if (permission != null) {
             if (isCiRemoteMode()) {
                 Log.e("RahgozarConnect", "RAHGOZAR_REMOTE_E2E_NO_ROUTE result=VPN permission was not pre-authorized in CI")
+                busy.set(false)
+                setBusy(false)
                 return
             }
             pendingAutoConnect = true
