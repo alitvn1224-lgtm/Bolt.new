@@ -63,6 +63,7 @@ class VpnE2eTestActivity : Activity() {
         thread(name = "rahgozar-e2e-verifier") {
             val deadline = System.currentTimeMillis() + 60_000L
             var lastResult = "Android VPN transport has not become active"
+            var lastVpnActive: Boolean? = null
             while (System.currentTimeMillis() < deadline) {
                 val vpnActive = runCatching {
                     val manager = getSystemService(ConnectivityManager::class.java)
@@ -71,6 +72,10 @@ class VpnE2eTestActivity : Activity() {
                         ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 }.getOrDefault(false)
 
+                if (lastVpnActive != vpnActive) {
+                    Log.i(TAG, "Android VPN active transport=$vpnActive")
+                    lastVpnActive = vpnActive
+                }
                 if (vpnActive) {
                     val diagnosis = try {
                         TunnelHealthProbe.diagnose(10_000).also {
