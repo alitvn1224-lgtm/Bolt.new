@@ -72,6 +72,16 @@ class ProxyProfileParserTest {
     }
 
     @Test
+    fun normalizesVmessRawNetworkToDefaultTcpTransport() {
+        val json = """{"add":"edge.example","port":1270,"id":"11111111-1111-1111-1111-111111111111","net":"raw","tls":"tls"}"""
+        val encoded = Base64.getEncoder().encodeToString(json.toByteArray())
+        val profile = ProxyProfileParser.parse("vmess://$encoded")
+        assertEquals("vmess", profile.type)
+        assertEquals(null, profile.transportType)
+        assertTrue(profile.tlsEnabled)
+    }
+
+    @Test
     fun rejectsVmessPortsOutsideTcpPortRange() {
         val json = """{"add":"edge.example","port":70000,"id":"11111111-1111-1111-1111-111111111111","net":"tcp"}"""
         val encoded = Base64.getEncoder().encodeToString(json.toByteArray())
