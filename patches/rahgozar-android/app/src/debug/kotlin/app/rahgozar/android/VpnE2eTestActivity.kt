@@ -62,7 +62,8 @@ class VpnE2eTestActivity : Activity() {
         try {
             val serviceIntent = Intent(this, RahgozarVpnService::class.java).apply {
                 action = RahgozarVpnService.ACTION_START
-                // Keep the CI marker inside the Intent extra. A # fragment in an adb shell argument can be parsed as a shell comment.\n                putExtra(RahgozarVpnService.EXTRA_SERVER_URI, "$serverUri#ci-e2e")
+                // Keep the CI marker inside the Intent extra. A # fragment in an adb shell argument can be parsed as a shell comment.
+                putExtra(RahgozarVpnService.EXTRA_SERVER_URI, "$serverUri#ci-e2e")
             }
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
             else startService(serviceIntent)
