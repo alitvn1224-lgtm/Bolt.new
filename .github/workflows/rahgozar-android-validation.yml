@@ -165,8 +165,7 @@ jobs:
             tar -xzf /tmp/sing-box-ci.tar.gz -C /tmp/sing-box-ci
             echo "Extracted sing-box release contents:"
             find /tmp/sing-box-ci -maxdepth 3 -print | head -40
-            SING_BOX="$(find /tmp/sing-box-ci -name sing-box -print -quit)"
-            test -n "$SING_BOX"
+            SING_BOX="/tmp/sing-box-ci/sing-box-1.14.7-linux-amd64/sing-box"
             ls -l "$SING_BOX"
             test -f "$SING_BOX"
             chmod +x "$SING_BOX"
