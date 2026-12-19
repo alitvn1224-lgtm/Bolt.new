@@ -210,7 +210,11 @@ internal object ProxyProfileParser {
         require(port in 1..65535) { "پورت VMess معتبر نیست" }
         val uuid = json.optString("id").takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("شناسه VMess در لینک وجود ندارد")
-        val network = json.optString("net").lowercase().takeIf { it.isNotBlank() && it != "tcp" }
+        // V2Ray and subscription exporters commonly spell plain TCP as "raw".
+        // It is the default sing-box stream transport, not a custom transport.
+        val network = json.optString("net").lowercase().takeIf {
+            it.isNotBlank() && it != "tcp" && it != "raw"
+        }
         val tls = json.optString("tls").equals("tls", true)
         return ProxyProfile(
             type = "vmess",
