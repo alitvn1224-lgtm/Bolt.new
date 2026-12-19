@@ -5,6 +5,7 @@ on:
     branches:
       - "fix/rahgozar-native-home-actions"
       - "fix/rahgozar-safe-integration-*"
+      - "feat/layer-zero-resource-core"
   pull_request:
     branches:
       - main
