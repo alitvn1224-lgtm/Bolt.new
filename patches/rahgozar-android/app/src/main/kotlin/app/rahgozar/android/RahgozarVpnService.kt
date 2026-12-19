@@ -93,6 +93,7 @@ class RahgozarVpnService : VpnService() {
                 activeUri = uri
                 instance.start(this, uri)
             }
+            startMonitor()
             lastStatus = "موتور sing-box اجرا شد؛ در حال بررسی تونل"
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
