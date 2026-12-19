@@ -434,12 +434,21 @@ private class LibboxNetworkInterfaceIterator(
     override fun next(): LibboxNetworkInterface = iterator.next()
 }
 
-private class LibboxStringArray(
-    private val iterator: Iterator<String>
+/**
+ * libbox asks for both the total number of entries and an iterator.
+ * Returning 0 here made populated interface-address and DNS arrays appear
+ * empty to the native runtime, preventing reliable physical-interface
+ * discovery and DNS bootstrap on Android.
+ */
+internal class LibboxStringArray(
+    iterator: Iterator<String>
 ) : StringIterator {
-    override fun len(): Int = 0
-    override fun hasNext(): Boolean = iterator.hasNext()
-    override fun next(): String = iterator.next()
+    private val values = iterator.asSequence().toList()
+    private var index = 0
+
+    override fun len(): Int = values.size
+    override fun hasNext(): Boolean = index < values.size
+    override fun next(): String = values[index++]
 }
 
 private fun InterfaceAddress.toPrefix(): String = if (address is Inet6Address) {
