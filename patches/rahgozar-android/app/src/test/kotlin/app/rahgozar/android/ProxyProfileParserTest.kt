@@ -53,6 +53,19 @@ class ProxyProfileParserTest {
     }
 
     @Test
+    fun parsesPublishedHysteria2Ipv6SubscriptionProfile() {
+        val profile = ProxyProfileParser.parse(
+            "hysteria2://dongtaiwang.com@[2001:bc8:32d7:17b::10]:22000?insecure=1&sni=www.microsoft.com"
+        )
+        assertEquals("hysteria2", profile.type)
+        assertEquals("2001:bc8:32d7:17b::10", profile.server)
+        assertEquals(22000, profile.port)
+        assertEquals("dongtaiwang.com", profile.password)
+        assertEquals("www.microsoft.com", profile.serverName)
+        assertTrue(profile.allowInsecure)
+    }
+
+    @Test
     fun parsesSip002ShadowsocksCredentials() {
         val credentials = Base64.getEncoder().encodeToString("chacha20-ietf-poly1305:password".toByteArray())
         val profile = ProxyProfileParser.parse("ss://$credentials@ss.example:8388")
@@ -69,6 +82,16 @@ class ProxyProfileParserTest {
         assertThrows(IllegalArgumentException::class.java) {
             ProxyProfileParser.parse(uri)
         }
+    }
+
+    @Test
+    fun normalizesVmessRawNetworkToDefaultTcpTransport() {
+        val json = """{"add":"edge.example","port":1270,"id":"11111111-1111-1111-1111-111111111111","net":"raw","tls":"tls"}"""
+        val encoded = Base64.getEncoder().encodeToString(json.toByteArray())
+        val profile = ProxyProfileParser.parse("vmess://$encoded")
+        assertEquals("vmess", profile.type)
+        assertEquals(null, profile.transportType)
+        assertTrue(profile.tlsEnabled)
     }
 
     @Test
@@ -134,5 +157,24 @@ class ProxyProfileParserTest {
         assertThrows(IllegalArgumentException::class.java) {
             ProxyProfileParser.parse("naive+https://u:p@edge.example:443?extra-headers=not-a-header")
         }
+    }
+
+    @Test
+    fun normalizesHtmlEscapedRealityFeedEntriesPublishedAsShadowsocks() {
+        val candidate = "ss://11111111-1111-4111-8111-111111111111@edge.example:443/?type=tcp&amp;security=reality&amp;pbk=publicKey&amp;sid=abcd"
+        val normalized = ServerScanSupport.normalizeCandidate(candidate)
+        assertTrue(normalized.startsWith("vless://"))
+        val profile = ProxyProfileParser.parse(normalized)
+        assertEquals("vless", profile.type)
+        assertEquals("edge.example", profile.server)
+        assertEquals("publicKey", profile.realityPublicKey)
+        assertEquals("abcd", profile.realityShortId)
+    }
+
+    @Test
+    fun leavesGenuineShadowsocksEntriesUnchanged() {
+        val candidate = "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ=@edge.example:8388"
+        assertEquals(candidate, ServerScanSupport.normalizeCandidate(candidate))
+        assertEquals("shadowsocks", ProxyProfileParser.parse(candidate).type)
     }
 }

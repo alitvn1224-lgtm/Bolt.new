@@ -57,6 +57,7 @@ android {
     sourceSets {
         getByName("main").java.srcDirs("src/main/kotlin")
         getByName("test").java.srcDirs("src/test/kotlin")
+        getByName("debug").java.srcDirs("src/debug/kotlin")
     }
 }
 

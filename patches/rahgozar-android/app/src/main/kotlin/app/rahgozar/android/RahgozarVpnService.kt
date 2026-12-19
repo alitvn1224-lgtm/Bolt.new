@@ -93,6 +93,7 @@ class RahgozarVpnService : VpnService() {
                 activeUri = uri
                 instance.start(this, uri)
             }
+            startMonitor()
             lastStatus = "موتور sing-box اجرا شد؛ در حال بررسی تونل"
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
@@ -126,7 +127,9 @@ class RahgozarVpnService : VpnService() {
         monitorRunning = true
         monitor = thread(name = "rahgozar-link-monitor") {
             var failures = 0
-            var intervalMs = 30_000L
+            // Verify a new tunnel shortly after native startup, then back off
+            // to the normal 30-second health-check interval.
+            var intervalMs = 2_000L
             var lastNetworkContext = currentNetworkContextKey()
             while (monitorRunning && generation == monitorGeneration.get()) {
                 val deadline = System.currentTimeMillis() + intervalMs
@@ -199,6 +202,7 @@ class RahgozarVpnService : VpnService() {
             underlayDiagnosis.failures.isNotEmpty()
         ) {
             lastDiagnosis = underlayDiagnosis
+            lastDiagnosisSnapshot = underlayDiagnosis
             lastDiagnosisSummary = "تشخیص مسیر مستقیم شبکه: " + when {
                 NetworkFailureStage.DNS_POISONING in underlayDiagnosis.failures -> "احتمال دستکاری پاسخ DNS"
                 NetworkFailureStage.DNS_RESOLUTION in underlayDiagnosis.failures -> "اختلال DNS"
@@ -272,9 +276,25 @@ class RahgozarVpnService : VpnService() {
         return runCatching { NetworkPathProbe.diagnose(network, 5_000) }.getOrNull()
     }
 
+    private fun isVpnTransportActive(): Boolean = runCatching {
+        val manager = connectivityManager ?: return@runCatching false
+        val network = manager.activeNetwork ?: return@runCatching false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching false
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }.getOrDefault(false)
+
     private fun probeTunnel(): Boolean {
+        // A direct HTTPS success must never be mistaken for a healthy VPN.
+        // Confirm Android still exposes the VPN as the active transport first.
+        if (!isVpnTransportActive()) {
+            lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
+            lastDiagnosisSnapshot = lastDiagnosis
+            lastDiagnosisSummary = "رابط VPN اندروید فعال نیست"
+            return false
+        }
         val diagnosis = TunnelHealthProbe.diagnose()
         lastDiagnosis = diagnosis
+        lastDiagnosisSnapshot = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_POISONING) -> "پاسخ DNS مشکوک به دستکاری است"
@@ -375,5 +395,6 @@ class RahgozarVpnService : VpnService() {
         const val EXTRA_FALLBACKS = "fallbacks"
         @Volatile var lastStatus = "بیکار"
         @Volatile var lastDiagnosisSummary = "هنوز بررسی نشده"
+        @Volatile internal var lastDiagnosisSnapshot = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     }
 }

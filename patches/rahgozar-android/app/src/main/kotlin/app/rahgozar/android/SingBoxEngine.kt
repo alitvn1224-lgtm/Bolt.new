@@ -21,10 +21,16 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     @Volatile private var defaultInterfaceListener: InterfaceUpdateListener? = null
 
     override fun start(service: VpnService, serverUri: String) {
+        val scheme = serverUri.substringBefore("://", "unknown").lowercase()
+        Log.i(TAG, "Engine start requested; scheme=$scheme")
         require(ProxyProfileParser.isSupportedScheme(serverUri)) { "پروتکل این لینک پشتیبانی نمی‌شود" }
         check(VpnService.prepare(service) == null) { "مجوز VPN صادر نشده است" }
         stop()
         val config = buildConfig(serverUri)
+        Log.i(TAG, "Outbound config generated; scheme=$scheme; chars=${config.length}")
+        if (serverUri.contains("#ci-e2e")) {
+            Log.i(TAG, "CI end-to-end sing-box config: $config")
+        }
         val work = File(service.filesDir, "singbox").apply {
             check(isDirectory || mkdirs()) { "Cannot create sing-box working directory" }
         }
@@ -38,7 +44,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             workingPath = work.absolutePath
             tempPath = temp.absolutePath
             logMaxLines = 1000
-            debug = false
+            debug = serverUri.contains("#ci-e2e")
             appVersion = "5"
             appMarketingVersion = "0.4.1"
             // Apply the Android-specific runtime stack compatibility fix
@@ -47,8 +53,10 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         }
         synchronized(LIBBOX_LOCK) {
             if (!libboxInitialized) {
+                Log.i(TAG, "Initializing libbox runtime")
                 Libbox.setup(setup)
                 libboxInitialized = true
+                Log.i(TAG, "libbox runtime initialized")
             }
         }
         val server = CommandServer(this, this)
@@ -57,14 +65,25 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         commandServer = server
         activeConfig = config
         try {
+            Log.i(TAG, "Starting libbox command server")
             server.start()
+            Log.i(TAG, "Starting libbox service with generated outbound")
             server.startOrReloadService(config, OverrideOptions())
-        } catch (e: Exception) {
+            Log.i(TAG, "libbox startOrReloadService returned successfully")
+        } catch (t: Throwable) {
+            Log.e(TAG, "libbox service startup failed; scheme=$scheme; type=${t.javaClass.name}; message=${t.message ?: "<empty>"}")
+            var cause: Throwable? = t.cause
+            var depth = 0
+            while (cause != null && depth++ < 8) {
+                Log.e(TAG, "libbox startup cause[$depth]: ${cause.javaClass.name}: ${cause.message ?: "<empty>"}")
+                cause = cause.cause
+            }
+            Log.e(TAG, "libbox startup stack:\\n${Log.getStackTraceString(t)}")
             runCatching { server.closeService() }
             runCatching { server.close() }
             commandServer = null
             activeConfig = null
-            throw e
+            throw t
         }
     }
 
@@ -200,9 +219,14 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         }.toString()
     }
     override fun usePlatformAutoDetectInterfaceControl() = true
-    override fun autoDetectInterfaceControl(fd: Int) { if (!vpn.protect(fd)) Log.w(TAG, "protect(fd) failed") }
+    override fun autoDetectInterfaceControl(fd: Int) {
+        // If this socket is not excluded from the VPN, the proxy's own
+        // connection can be routed back into its TUN and deadlock.
+        check(vpn.protect(fd)) { "Android نتوانست سوکت خروجی sing-box را از تونل VPN مستثنا کند" }
+    }
 
     override fun openTun(options: TunOptions): Int {
+        Log.i(TAG, "openTun called; mtu=${options.mtu}; autoRoute=${options.autoRoute}; dnsMode=${options.dnsMode}")
         val builder = vpn.Builder().setSession("Rahgozar").setMtu(options.mtu)
         val v4 = options.inet4Address
         var hasV4Address = false
@@ -262,8 +286,14 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
                 if (!hasV6Route && hasV6Address) builder.addRoute("::", 0)
             }
         }
+        Log.i(TAG, "Requesting Android TUN; mtu=${options.mtu}; autoRoute=${options.autoRoute}; ipv4=$hasV4Address; ipv6=$hasV6Address")
         val pfd = builder.establish() ?: error("Android نتوانست رابط VPN را بسازد")
         tun = pfd
+        Log.i(TAG, "Android TUN established; fd=${pfd.fd}")
+        (vpn as? RahgozarVpnService)?.let {
+            RahgozarVpnService.lastStatus = "رابط VPN اندروید ساخته شد؛ در حال بررسی عبور ترافیک"
+            RahgozarVpnService.lastDiagnosisSummary = "رابط TUN ساخته شد؛ بررسی دسترسی اینترنت از تونل ادامه دارد"
+        }
         return pfd.fd
     }
 
@@ -322,6 +352,11 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         for (network in manager.allNetworks) {
             val linkProperties = manager.getLinkProperties(network) ?: continue
             val capabilities = manager.getNetworkCapabilities(network) ?: continue
+            // Never hand the VPN's own TUN back to sing-box as a physical
+            // interface; doing so can make auto-detection select a loop route.
+            if (capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ||
+                !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            ) continue
             val name = linkProperties.interfaceName ?: continue
             val systemInterface = systemInterfaces.find { it.name == name } ?: continue
             val item = LibboxNetworkInterface()
@@ -388,12 +423,21 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
     // Lifecycle transitions are owned by RahgozarVpnService; calling stop() or
     // startOrReloadService() here would re-enter native CommandServer lifecycle
     // operations while a start/stop is already in progress.
-    override fun serviceStop() { Log.i(TAG, "libbox requested service stop; Kotlin service owns lifecycle") }
+    override fun serviceStop() {
+        Log.w(TAG, "libbox reported that its service stopped")
+        (vpn as? RahgozarVpnService)?.let {
+            RahgozarVpnService.lastStatus = "sing-box اعلام کرد سرویس موتور متوقف شده است"
+            RahgozarVpnService.lastDiagnosisSummary = "libbox serviceStop callback received"
+        }
+    }
     override fun serviceReload() { Log.i(TAG, "libbox requested reload; configuration changes are Kotlin-owned") }
     override fun getSystemProxyStatus(): SystemProxyStatus? = SystemProxyStatus().apply { available = false; enabled = false }
     override fun setSystemProxyEnabled(isEnabled: Boolean) {}
     override fun triggerNativeCrash() {}
-    override fun writeDebugMessage(message: String?) { Log.d(TAG, message.orEmpty()) }
+    override fun writeDebugMessage(message: String?) {
+        val safeMessage = message.orEmpty().take(2000)
+        Log.d(TAG, "libbox: $safeMessage")
+    }
     override fun connectSSHAgent(): Int = -1
 
     companion object {
@@ -410,12 +454,21 @@ private class LibboxNetworkInterfaceIterator(
     override fun next(): LibboxNetworkInterface = iterator.next()
 }
 
-private class LibboxStringArray(
-    private val iterator: Iterator<String>
+/**
+ * libbox asks for both the total number of entries and an iterator.
+ * Returning 0 here made populated interface-address and DNS arrays appear
+ * empty to the native runtime, preventing reliable physical-interface
+ * discovery and DNS bootstrap on Android.
+ */
+internal class LibboxStringArray(
+    iterator: Iterator<String>
 ) : StringIterator {
-    override fun len(): Int = 0
-    override fun hasNext(): Boolean = iterator.hasNext()
-    override fun next(): String = iterator.next()
+    private val values = iterator.asSequence().toList()
+    private var index = 0
+
+    override fun len(): Int = values.size
+    override fun hasNext(): Boolean = index < values.size
+    override fun next(): String = values[index++]
 }
 
 private fun InterfaceAddress.toPrefix(): String = if (address is Inet6Address) {

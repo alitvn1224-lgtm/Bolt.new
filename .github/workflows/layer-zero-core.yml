@@ -1,0 +1,21 @@
+name: Layer Zero Core Tests
+on:
+  push:
+    branches: [feat/layer-zero-resource-core]
+    paths:
+      - "layer-zero/**"
+      - ".github/workflows/layer-zero-core.yml"
+  pull_request:
+    paths:
+      - "layer-zero/**"
+      - ".github/workflows/layer-zero-core.yml"
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Layer Zero admission tests
+        run: python -m unittest discover -s layer-zero/tests -v

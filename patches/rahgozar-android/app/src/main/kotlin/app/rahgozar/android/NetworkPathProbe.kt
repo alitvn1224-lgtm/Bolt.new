@@ -4,6 +4,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import android.net.Network
+import android.util.Log
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -44,6 +45,13 @@ internal object NetworkPathProbe {
             if (remaining(deadline) <= 0) break
             val trace = probe(canary, deadline, network)
             traces += trace
+            Log.i(
+                "RahgozarProbe",
+                "canary=${canary.host} dns=${trace.dnsResolved} poison=${trace.dnsPoisoningSuspected} " +
+                    "tcp=${trace.tcpConnected} tls=${trace.tlsHandshakeCompleted} " +
+                    "http=${trace.httpStatusCode} block=${trace.httpBlockPageDetected} " +
+                    "route=${if (network == null) "active-vpn" else "underlying-network"}"
+            )
             if (trace.dnsResolved == true &&
                 trace.tcpConnected == true &&
                 trace.tlsHandshakeCompleted == true &&
@@ -238,13 +246,16 @@ internal object NetworkPathProbe {
         worker.start()
         return try {
             Result.success(task.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS))
-        } catch (_: TimeoutException) {
+        } catch (e: TimeoutException) {
             task.cancel(true)
-            null
-        } catch (_: InterruptedException) {
+            // DNS was attempted and did not finish within the allotted budget.
+            // Report a measured failure rather than "unknown", so retry logic
+            // can prefer literal-IP endpoints and alternate resolver paths.
+            Result.failure(e)
+        } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             task.cancel(true)
-            null
+            Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
         }

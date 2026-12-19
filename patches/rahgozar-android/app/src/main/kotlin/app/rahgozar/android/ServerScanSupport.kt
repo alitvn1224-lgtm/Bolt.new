@@ -18,7 +18,7 @@ internal object ServerScanSupport {
             }.getOrDefault(raw)
         }
         return decoded.lineSequence()
-            .map { it.trim() }
+            .map { normalizeCandidate(it.trim()) }
             .filter { ProxyProfileParser.isSupportedScheme(it) }
             .filterNot { it.contains("type=xhttp", ignoreCase = true) }
             .filter { candidate -> runCatching { ProxyProfileParser.parse(candidate) }.isSuccess }
@@ -32,6 +32,25 @@ internal object ServerScanSupport {
 
     fun port(uri: String): Int =
         runCatching { ProxyProfileParser.parse(uri).port }.getOrDefault(-1)
+
+    /**
+     * Some subscription harvesters HTML-escape query separators and publish
+     * VLESS Reality URIs under an "ss://" label. Normalize only the unambiguous
+     * Reality signature (security=reality + pbk) so genuine Shadowsocks links
+     * continue through the standard parser unchanged.
+     */
+    internal fun normalizeCandidate(value: String): String {
+        val decoded = value
+            .replace("&amp;", "&", ignoreCase = true)
+            .replace("&#38;", "&", ignoreCase = true)
+        val lower = decoded.lowercase()
+        return if (lower.startsWith("ss://") &&
+            lower.contains("security=reality") &&
+            Regex("""(?:[?&])pbk=""", RegexOption.IGNORE_CASE).containsMatchIn(decoded)
+        ) {
+            "vless://" + decoded.substringAfter("://")
+        } else decoded
+    }
 
     private fun containsSupportedScheme(value: String): Boolean =
         value.lineSequence().any { ProxyProfileParser.isSupportedScheme(it.trim()) }
