@@ -594,7 +594,7 @@ class MainActivity : Activity() {
             var measured: List<Pair<String, Long>> = emptyList()
             var failure: String? = null
             try {
-                found = fetchCandidates()
+                found = fetchCandidatesWithRetry { scanCancelRequested.get() }
                 if (!scanCancelRequested.get()) measured = measureCandidates(found.take(MAX_TCP_PROBE_CANDIDATES))
                 if (found.isEmpty() && !scanCancelRequested.get()) failure = "No server profiles could be downloaded. Check the internet connection and try again."
             } catch (error: Throwable) {
@@ -716,7 +716,7 @@ class MainActivity : Activity() {
                 val candidates = if (serverUris.isNotEmpty()) {
                     val chosen = selectedUri
                     (listOfNotNull(chosen) + serverUris.filter { it != chosen }).distinct()
-                } else fetchCandidates()
+                } else fetchCandidatesWithRetry()
                 serverUris = candidates
                 if (candidates.isEmpty()) throw IllegalStateException("Could not retrieve server list")
 
@@ -931,6 +931,23 @@ class MainActivity : Activity() {
     }.onFailure { Log.w("RahgozarNetwork", "Tunnel probe failed", it) }
         .getOrDefault(false)
 
+    private fun fetchCandidatesWithRetry(cancelled: () -> Boolean = { false }): List<String> {
+        repeat(3) { attempt ->
+            if (cancelled() || Thread.currentThread().isInterrupted) return emptyList()
+            val candidates = fetchCandidates()
+            if (candidates.isNotEmpty()) {
+                if (attempt > 0) Log.i("RahgozarFeeds", "Recovered ${candidates.size} profiles after ${attempt + 1} feed rounds")
+                return candidates
+            }
+            Log.w("RahgozarFeeds", "Feed round ${attempt + 1}/3 returned no profiles")
+            if (attempt < 2) {
+                try { Thread.sleep(1_000L * (attempt + 1)) }
+                catch (_: InterruptedException) { Thread.currentThread().interrupt(); return emptyList() }
+            }
+        }
+        return emptyList()
+    }
+
     private fun fetchCandidates(): List<String> {
         // Public subscription feeds can grow very large. Never read an unbounded
         // response into memory: that previously allowed a scan/connect tap to
@@ -939,6 +956,7 @@ class MainActivity : Activity() {
         try {
             val tasks = sources.map { source ->
                 Callable {
+                    val host = source.substringAfter("://").substringBefore("/")
                     val connection = URL(source).openConnection() as HttpURLConnection
                     try {
                         connection.connectTimeout = 5000
@@ -948,19 +966,28 @@ class MainActivity : Activity() {
                         connection.setRequestProperty("User-Agent", "Rahgozar-Android/0.4.1")
                         connection.setRequestProperty("Accept", "text/plain,*/*")
                         val code = connection.responseCode
-                        if (code !in 200..299) emptyList()
-                        else connection.inputStream.bufferedReader().use { reader ->
-                            val text = StringBuilder()
-                            val buffer = CharArray(8192)
-                            var remaining = MAX_FEED_CHARS
-                            while (remaining > 0) {
-                                val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
-                                if (count < 0) break
-                                text.append(buffer, 0, count)
-                                remaining -= count
+                        if (code !in 200..299) {
+                            Log.w("RahgozarFeeds", "source=$host http=$code profiles=0")
+                            emptyList()
+                        } else {
+                            val parsed = connection.inputStream.bufferedReader().use { reader ->
+                                val text = StringBuilder()
+                                val buffer = CharArray(8192)
+                                var remaining = MAX_FEED_CHARS
+                                while (remaining > 0) {
+                                    val count = reader.read(buffer, 0, minOf(buffer.size, remaining))
+                                    if (count < 0) break
+                                    text.append(buffer, 0, count)
+                                    remaining -= count
+                                }
+                                ServerScanSupport.parseCandidates(text.toString())
                             }
-                            ServerScanSupport.parseCandidates(text.toString())
+                            Log.i("RahgozarFeeds", "source=$host http=$code profiles=${parsed.size}")
+                            parsed
                         }
+                    } catch (error: Exception) {
+                        Log.w("RahgozarFeeds", "source=$host failed: ${error.javaClass.simpleName}: ${error.message}")
+                        emptyList()
                     } finally {
                         connection.disconnect()
                     }
