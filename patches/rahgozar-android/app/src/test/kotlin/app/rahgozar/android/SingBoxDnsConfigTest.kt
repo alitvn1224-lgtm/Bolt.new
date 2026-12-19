@@ -6,17 +6,17 @@ import org.junit.Test
 
 class SingBoxDnsConfigTest {
     @Test
-    fun usesEncryptedBootstrapAndProxyDetouredApplicationDns() {
+    fun usesAndroidLocalBootstrapAndProxyDetouredApplicationDns() {
         val config = SingBoxDnsConfig.settings()
         assertEquals(2, config.servers.size)
 
         val bootstrap = config.servers[0]
-        assertEquals("https", bootstrap.type)
+        assertEquals("local", bootstrap.type)
         assertEquals("dns-bootstrap", bootstrap.tag)
-        assertEquals("1.1.1.1", bootstrap.server)
-        assertEquals(443, bootstrap.serverPort)
-        assertEquals("/dns-query", bootstrap.path)
-        assertEquals("cloudflare-dns.com", bootstrap.tlsServerName)
+        assertNull(bootstrap.server)
+        assertNull(bootstrap.serverPort)
+        assertNull(bootstrap.path)
+        assertNull(bootstrap.tlsServerName)
         assertNull(bootstrap.detour)
 
         val encrypted = config.servers[1]
