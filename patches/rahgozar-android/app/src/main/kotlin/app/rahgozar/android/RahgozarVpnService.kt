@@ -202,6 +202,7 @@ class RahgozarVpnService : VpnService() {
             underlayDiagnosis.failures.isNotEmpty()
         ) {
             lastDiagnosis = underlayDiagnosis
+            lastDiagnosisSnapshot = underlayDiagnosis
             lastDiagnosisSummary = "تشخیص مسیر مستقیم شبکه: " + when {
                 NetworkFailureStage.DNS_POISONING in underlayDiagnosis.failures -> "احتمال دستکاری پاسخ DNS"
                 NetworkFailureStage.DNS_RESOLUTION in underlayDiagnosis.failures -> "اختلال DNS"
@@ -287,11 +288,13 @@ class RahgozarVpnService : VpnService() {
         // Confirm Android still exposes the VPN as the active transport first.
         if (!isVpnTransportActive()) {
             lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
+            lastDiagnosisSnapshot = lastDiagnosis
             lastDiagnosisSummary = "رابط VPN اندروید فعال نیست"
             return false
         }
         val diagnosis = TunnelHealthProbe.diagnose()
         lastDiagnosis = diagnosis
+        lastDiagnosisSnapshot = diagnosis
         lastDiagnosisSummary = when {
             diagnosis.healthy -> "مسیر HTTPS سالم است"
             diagnosis.failures.contains(NetworkFailureStage.DNS_POISONING) -> "پاسخ DNS مشکوک به دستکاری است"
@@ -392,5 +395,6 @@ class RahgozarVpnService : VpnService() {
         const val EXTRA_FALLBACKS = "fallbacks"
         @Volatile var lastStatus = "بیکار"
         @Volatile var lastDiagnosisSummary = "هنوز بررسی نشده"
+        @Volatile var lastDiagnosisSnapshot = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
     }
 }
