@@ -54,6 +54,8 @@ class MainActivity : Activity() {
         "https://cdn.jsdelivr.net/gh/morpheusadam/v2ray-config@main/subs/bundles/best.txt",
         "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran.txt",
         "https://cdn.jsdelivr.net/gh/morpheusadam/v2ray-config@main/subs/bundles/iran.txt",
+        // Independently measured nodes, refreshed every six hours.
+        "https://radarhub.top/v2ray.txt",
         "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/vless.txt",
         "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/vmess.txt",
         "https://raw.githubusercontent.com/wiki/gfpcom/free-proxy-list/lists/trojan.txt",
