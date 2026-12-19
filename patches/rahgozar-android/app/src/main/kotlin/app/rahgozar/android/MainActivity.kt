@@ -501,6 +501,7 @@ class MainActivity : Activity() {
                 renderInfo()
                 setBusy(busy.get())
                 renderAutoPreferences()
+                maybeStartCiRemoteAutoConnect()
             }
         }
         @JavascriptInterface fun uiLoadFailed(message: String) {
@@ -715,17 +716,22 @@ class MainActivity : Activity() {
                 val measured = measureCandidates(candidates.take(MAX_TCP_PROBE_CANDIDATES))
                 val autoSelectBest = getSharedPreferences("rahgozar_settings", Context.MODE_PRIVATE)
                     .getBoolean("auto_select_best_server", true)
+                val attemptLimit = if (isCiRemoteMode()) {
+                    intent.getIntExtra("ci_max_attempts", 6).coerceIn(1, 8)
+                } else {
+                    MAX_CONNECTION_ATTEMPTS
+                }
                 val ordered = if (autoSelectBest) {
                     AdaptiveConnectionPlanner.rank(
                         candidates = candidates,
                         tcpLatencyMs = measured.filter { it.second >= 0L }.toMap(),
                         health = ServerHealthRegistry.ledger.snapshot(currentNetworkContextKey()),
                         selectedUri = selectedUri
-                    ).take(MAX_CONNECTION_ATTEMPTS)
+                    ).take(attemptLimit)
                 } else {
                     (listOfNotNull(selectedUri) + candidates.filter { it != selectedUri })
                         .distinct()
-                        .take(MAX_CONNECTION_ATTEMPTS)
+                        .take(attemptLimit)
                 }
                 if (ordered.isEmpty()) throw IllegalStateException("No servers available to test")
 
@@ -779,6 +785,14 @@ class MainActivity : Activity() {
                 failure = e.message ?: "Connection error"
                 Log.e("RahgozarConnect", "Connection batch aborted", e)
             } finally {
+                if (isCiRemoteMode()) {
+                    if (success != null) {
+                        val profileType = success.substringBefore("://", "unknown").lowercase()
+                        Log.i("RahgozarConnect", "RAHGOZAR_REMOTE_E2E_PASS scheme=$profileType host=${serverHost(success)}")
+                    } else {
+                        Log.w("RahgozarConnect", "RAHGOZAR_REMOTE_E2E_NO_ROUTE result=${failure ?: "unknown"}")
+                    }
+                }
                 runOnUiThread {
                     if (activityDestroyed) {
                         busy.set(false)
@@ -806,6 +820,21 @@ class MainActivity : Activity() {
     }
 
     private var pendingAutoConnect = false
+    private var ciRemoteAutoConnectStarted = false
+
+    private fun isCiRemoteMode(): Boolean =
+        BuildConfig.DEBUG && intent.getBooleanExtra("ci_remote_autoconnect", false)
+
+    private fun maybeStartCiRemoteAutoConnect() {
+        if (!isCiRemoteMode() || ciRemoteAutoConnectStarted) return
+        ciRemoteAutoConnectStarted = true
+        handler.postDelayed({
+            if (!activityDestroyed && !isFinishing) {
+                Log.i("RahgozarConnect", "RAHGOZAR_REMOTE_E2E_BEGIN")
+                autoConnect()
+            }
+        }, 800)
+    }
 
     private fun toggleVpn() {
         if (state == UiState.ON || isVpnTransportActive()) disconnectVpn()
