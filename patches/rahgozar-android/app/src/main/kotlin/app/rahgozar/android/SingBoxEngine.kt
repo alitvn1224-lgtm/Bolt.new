@@ -28,6 +28,9 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
         stop()
         val config = buildConfig(serverUri)
         Log.i(TAG, "Outbound config generated; scheme=$scheme; chars=${config.length}")
+        if (BuildConfig.DEBUG && serverUri.contains("#ci-e2e")) {
+            Log.d(TAG, "CI end-to-end sing-box config: $config")
+        }
         val work = File(service.filesDir, "singbox").apply {
             check(isDirectory || mkdirs()) { "Cannot create sing-box working directory" }
         }
@@ -41,7 +44,7 @@ class SingBoxEngine(private val vpn: VpnService) : TunnelEngine, PlatformInterfa
             workingPath = work.absolutePath
             tempPath = temp.absolutePath
             logMaxLines = 1000
-            debug = false
+            debug = BuildConfig.DEBUG && serverUri.contains("#ci-e2e")
             appVersion = "5"
             appMarketingVersion = "0.4.1"
             // Apply the Android-specific runtime stack compatibility fix
