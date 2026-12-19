@@ -97,9 +97,6 @@ class RahgozarVpnService : VpnService() {
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ID, buildNotification("موتور sing-box فعال است")
             )
-            // Begin tunnel verification for every connection, even when the
-            // UI has not yet supplied fallback servers.
-            startMonitor()
         } catch (e: Exception) {
             Log.e(TAG, "VPN start failed", e)
             stopEngineOnly()
@@ -277,7 +274,21 @@ class RahgozarVpnService : VpnService() {
         return runCatching { NetworkPathProbe.diagnose(network, 5_000) }.getOrNull()
     }
 
+    private fun isVpnTransportActive(): Boolean = runCatching {
+        val manager = connectivityManager ?: return@runCatching false
+        val network = manager.activeNetwork ?: return@runCatching false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching false
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }.getOrDefault(false)
+
     private fun probeTunnel(): Boolean {
+        // A direct HTTPS success must never be mistaken for a healthy VPN.
+        // Confirm Android still exposes the VPN as the active transport first.
+        if (!isVpnTransportActive()) {
+            lastDiagnosis = NetworkDiagnosis(emptySet(), emptyList(), 0.0, false)
+            lastDiagnosisSummary = "رابط VPN اندروید فعال نیست"
+            return false
+        }
         val diagnosis = TunnelHealthProbe.diagnose()
         lastDiagnosis = diagnosis
         lastDiagnosisSummary = when {
