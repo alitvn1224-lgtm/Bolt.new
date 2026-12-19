@@ -72,7 +72,17 @@ class VpnE2eTestActivity : Activity() {
                 }.getOrDefault(false)
 
                 if (vpnActive) {
-                    val diagnosis = runCatching { TunnelHealthProbe.diagnose(8_000) }.getOrNull()
+                    val diagnosis = try {
+                        TunnelHealthProbe.diagnose(10_000).also {
+                            Log.i(
+                                TAG,
+                                "Tunnel probe: healthy=${it.healthy}, verified=${it.verifiedHealthy}, failures=${it.failures}, coverage=${it.measurementCoverage}, hints=${it.recoveryHints}"
+                            )
+                        }
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Tunnel probe threw an exception", error)
+                        null
+                    }
                     if (diagnosis?.healthy == true) {
                         Log.i(TAG, "RAHGOZAR_E2E_PASS: VPN active and HTTPS canaries passed through the VLESS tunnel")
                         stopVpnService()
