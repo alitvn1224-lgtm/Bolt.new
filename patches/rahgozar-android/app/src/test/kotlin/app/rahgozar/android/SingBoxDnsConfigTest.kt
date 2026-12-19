@@ -17,7 +17,7 @@ class SingBoxDnsConfigTest {
         assertEquals(443, bootstrap.serverPort)
         assertEquals("/dns-query", bootstrap.path)
         assertEquals("cloudflare-dns.com", bootstrap.tlsServerName)
-        assertEquals("direct", bootstrap.detour)
+        assertNull(bootstrap.detour)
 
         val encrypted = config.servers[1]
         assertEquals("https", encrypted.type)
