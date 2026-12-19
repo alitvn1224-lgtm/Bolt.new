@@ -42,7 +42,10 @@ cat > /tmp/sing-box-ci-client.json <<JSON
   "dns": {
     "servers": [
       {
-        "type": "local", "tag": "dns-bootstrap"
+        "type": "https", "tag": "dns-bootstrap", "server": "1.1.1.1",
+        "server_port": 443, "path": "/dns-query",
+        "tls": {"enabled": true, "server_name": "cloudflare-dns.com"},
+        "detour": "direct"
       },
       {
         "type": "https", "tag": "dns-remote", "server": "1.1.1.1",
