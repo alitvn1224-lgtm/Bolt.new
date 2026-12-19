@@ -78,7 +78,7 @@ adb logcat -c
 adb logcat -v time > /tmp/rahgozar-full-logcat.log 2>&1 &
 ADB_LOGCAT_PID=$!
 
-TEST_URI="vless://$UUID@10.0.2.2:23456?encryption=none&type=tcp#ci-e2e"
+TEST_URI="vless://$UUID@10.0.2.2:23456?encryption=none&type=tcp"
 adb shell am start -W -n app.rahgozar/.android.VpnE2eTestActivity --es server_uri "$TEST_URI"
 
 # The ACTIVATE_VPN app-op above makes VpnService.prepare() return null.
