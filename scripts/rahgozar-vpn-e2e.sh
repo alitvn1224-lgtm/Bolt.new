@@ -67,7 +67,7 @@ echo "Installing emulator APK: $APK"
 adb install -r "$APK"
 adb shell pm clear app.rahgozar
 adb logcat -c
-adb logcat -v time -s RahgozarE2E:I RahgozarE2E:E > /tmp/rahgozar-e2e.log 2>&1 &
+adb logcat -v time > /tmp/rahgozar-full-logcat.log 2>&1 &
 ADB_LOGCAT_PID=$!
 
 TEST_URI="vless://$UUID@10.0.2.2:23456?encryption=none&type=tcp#ci-e2e"
@@ -101,16 +101,16 @@ PY
     echo "Approved Android VPN consent dialog."
     break
   fi
-  if grep -q "RAHGOZAR_E2E_PASS" /tmp/rahgozar-e2e.log 2>/dev/null; then
+  if grep -q "RAHGOZAR_E2E_PASS" /tmp/rahgozar-full-logcat.log 2>/dev/null; then
     break
   fi
   sleep 1
 done
 
 for attempt in $(seq 1 100); do
-  if grep -q "RAHGOZAR_E2E_PASS" /tmp/rahgozar-e2e.log; then
+  if grep -q "RAHGOZAR_E2E_PASS" /tmp/rahgozar-full-logcat.log; then
     echo "Real VLESS-to-HTTPS VPN end-to-end test passed."
-    cat /tmp/rahgozar-e2e.log
+    grep -E "RahgozarE2E|SingBoxEngine|libbox|AndroidRuntime|VpnService" /tmp/rahgozar-full-logcat.log | tail -n 250 || true
     adb shell am start -W -n app.rahgozar/.android.MainActivity
     sleep 5
     adb shell pidof app.rahgozar
@@ -119,9 +119,9 @@ for attempt in $(seq 1 100); do
     fi
     exit 0
   fi
-  if grep -q "RAHGOZAR_E2E_FAIL" /tmp/rahgozar-e2e.log; then
+  if grep -q "RAHGOZAR_E2E_FAIL" /tmp/rahgozar-full-logcat.log; then
     echo "VPN end-to-end test failed:"
-    cat /tmp/rahgozar-e2e.log
+    grep -E "RahgozarE2E|SingBoxEngine|libbox|AndroidRuntime|VpnService" /tmp/rahgozar-full-logcat.log | tail -n 250 || true
     echo "Local sing-box server log:"
     cat /tmp/sing-box-ci-server.log
     adb logcat -d -v threadtime | tail -n 300
@@ -131,7 +131,7 @@ for attempt in $(seq 1 100); do
 done
 
 echo "Timed out waiting for real VPN tunnel verification."
-cat /tmp/rahgozar-e2e.log
+grep -E "RahgozarE2E|SingBoxEngine|libbox|AndroidRuntime|VpnService" /tmp/rahgozar-full-logcat.log | tail -n 250 || true
 echo "Local sing-box server log:"
 cat /tmp/sing-box-ci-server.log
 adb logcat -d -v threadtime | tail -n 300
