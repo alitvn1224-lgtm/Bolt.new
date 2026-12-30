@@ -5,16 +5,17 @@ namespace GhostHunt
     public sealed class PlayerToolController : MonoBehaviour
     {
         [SerializeField] Camera viewCamera;
-        [SerializeField] float range = 5f;
+        [SerializeField] float range = 6f;
         void Awake() { if (!viewCamera) viewCamera = Camera.main; }
-        public void UseEquippedTool()
+        public bool UseEquippedTool()
         {
-            if (!viewCamera || PlayerProgress.Instance == null) return;
-            if (Physics.Raycast(viewCamera.transform.position, viewCamera.transform.forward, out var hit, range))
+            if (!viewCamera || PlayerProgress.Instance == null) return false;
+            if (Physics.SphereCast(viewCamera.transform.position, .2f, viewCamera.transform.forward, out var hit, range))
             {
                 var ghost = hit.collider.GetComponentInParent<GhostActor>();
-                if (ghost) ghost.ReactToTool(PlayerProgress.Instance.Data.equippedTool);
+                if (ghost) return ghost.ReactToTool(PlayerProgress.Instance.Data.equippedTool);
             }
+            return false;
         }
         public void EquipFlashlight() => PlayerProgress.Instance?.Equip("Flashlight");
         public void EquipEmf() => PlayerProgress.Instance?.Equip("EMF");

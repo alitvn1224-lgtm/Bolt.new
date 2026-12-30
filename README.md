@@ -1,18 +1,28 @@
 # Ghost Hunt — Android AR Horror
 
-Unity 6 Android AR prototype. Persian-first UI, offline-first gameplay, ARCore camera/plane tracking, ghost encounters, tools, capture scoring, journal and local progression.
+A Persian-first, offline-friendly AR ghost-hunting prototype built with Unity 6 and AR Foundation.
+
+## Current prototype features
+- AR Foundation / ARCore scene bootstrap.
+- Random ghost manifestations with a timed escape window.
+- Four selectable tools: flashlight, EMF, salt and spirit box.
+- Camera-based ghost capture, XP, coins, levels and local save data.
+- Spirit board with randomized Persian responses and evidence rewards.
+- Session objective tracking and procedural low-frequency atmosphere tones.
+- Runtime Persian HUD and touch controls.
+- GitHub Actions workflow for Android APK builds.
 
 ## Build
-- Unity: 6000.0.32f1
-- Android: ARM64, IL2CPP, min API 26
-- Packages: AR Foundation 6.0.6, ARCore XR Plugin 6.0.6
-- GitHub Actions: `.github/workflows/unity-android.yml`
+Unity version: **6000.0.32f1**.
 
-## Cloud build
-Add repository Actions secrets: `UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`. Then run Actions → Unity Android Build → Run workflow. The APK is uploaded as a workflow artifact.
+Open the project in Unity Hub, allow package import, then use **Ghost Hunt → Create Starter Scene** from the editor menu. Configure Android as the active platform and enable **ARCore** under Project Settings → XR Plug-in Management → Android. Connect an ARCore-supported Android phone for device testing.
 
-## First Unity editor setup
-Open the project in Unity Hub. Use menu Ghost Hunt → Create Starter Scene. Enable ARCore in Project Settings → XR Plug-in Management → Android. Test on a supported ARCore Android device.
+For cloud builds, configure these GitHub Actions repository secrets:
+- `UNITY_LICENSE`
+- `UNITY_EMAIL`
+- `UNITY_PASSWORD`
 
-## Current scope
-This repository contains the playable foundation and editor-generated starter scene. Production art, recorded spatial audio, store listing, ad network SDK, and device QA remain follow-up work. No APK is claimed until a cloud build succeeds.
+Then run the **Unity Android Build** workflow. A successful run publishes `GhostHunt.apk` as an artifact.
+
+## Important status
+This is a playable foundation, not a finished commercial game. Real ghost art, animations, authored sound design, story chapters, localization polish, device QA, and ad-network integration remain production tasks. ARCore support depends on the target device and Unity's XR configuration.
