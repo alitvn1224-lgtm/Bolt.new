@@ -3,14 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'Assets/**'
-      - 'Packages/**'
-      - 'ProjectSettings/**'
-      - '.github/workflows/unity-android.yml'
+    paths: ['Assets/**', 'Packages/**', 'ProjectSettings/**', '.github/workflows/unity-android.yml']
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +19,7 @@ jobs:
         with:
           targetPlatform: Android
           unityVersion: 6000.0.32f1
-          buildMethod: ''
+          buildMethod: GhostHunt.Editor.GhostHuntBuild.PerformBuild
           buildsPath: build
           buildName: GhostHunt.apk
           androidAppBundle: false
