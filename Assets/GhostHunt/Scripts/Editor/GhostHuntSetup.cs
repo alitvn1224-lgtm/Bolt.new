@@ -24,6 +24,8 @@ namespace GhostHunt.Editor
             cameraGo.tag = "MainCamera";
             cameraGo.transform.SetParent(origin.transform, false);
             var cam = cameraGo.AddComponent<Camera>();
+            cameraGo.AddComponent<ARCameraManager>();
+            cameraGo.AddComponent<ARCameraBackground>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
             cameraGo.AddComponent<AudioListener>();
