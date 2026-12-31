@@ -87,6 +87,7 @@ namespace GhostHunt.Editor
             Wire(menu, "board", board);
 
             new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+            System.IO.Directory.CreateDirectory("Assets/GhostHunt/Scenes");
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), "Assets/GhostHunt/Scenes/GhostHunt.unity");
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
