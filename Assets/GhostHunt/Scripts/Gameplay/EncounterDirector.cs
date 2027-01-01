@@ -25,17 +25,17 @@ namespace GhostHunt
         }
         void Spawn()
         {
-            Vector3 p = arCamera.transform.position + arCamera.transform.forward * Random.Range(2.2f, 3.8f);
-            p += arCamera.transform.right * Random.Range(-1.25f, 1.25f);
-            p.y = arCamera.transform.position.y + Random.Range(-.15f, .35f);
+            Vector3 p = arCamera.transform.position + arCamera.transform.forward * UnityEngine.Random.Range(2.2f, 3.8f);
+            p += arCamera.transform.right * UnityEngine.Random.Range(-1.25f, 1.25f);
+            p.y = arCamera.transform.position.y + UnityEngine.Random.Range(-.15f, .35f);
             current = Instantiate(ghostPrefab, p, Quaternion.identity);
-            current.Configure("whisperer", "نجواگر", Random.Range(28f, 42f), .8f);
+            current.Configure("whisperer", "نجواگر", UnityEngine.Random.Range(28f, 42f), .8f);
             current.Manifest(); GhostAppeared?.Invoke(current);
         }
         void Schedule()
         {
             float difficulty = PlayerProgress.Instance ? Mathf.Clamp(PlayerProgress.Instance.Data.level * .7f, 0, 8) : 0;
-            nextAt = Time.time + Mathf.Max(9f, Random.Range(minDelay, maxDelay) - difficulty);
+            nextAt = Time.time + Mathf.Max(9f, UnityEngine.Random.Range(minDelay, maxDelay) - difficulty);
         }
         public static void NotifyEscaped(GhostActor ghost)
         {
