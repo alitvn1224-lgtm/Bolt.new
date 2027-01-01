@@ -13,9 +13,9 @@ namespace GhostHunt
         Text feedback;
         void Start()
         {
-            if (!huntCamera) huntCamera = FindObjectOfType<HuntCamera>();
-            if (!tools) tools = FindObjectOfType<PlayerToolController>();
-            if (!board) board = FindObjectOfType<SpiritBoard>();
+            if (!huntCamera) huntCamera = FindFirstObjectByType<HuntCamera>();
+            if (!tools) tools = FindFirstObjectByType<PlayerToolController>();
+            if (!board) board = FindFirstObjectByType<SpiritBoard>();
             BuildControls();
             Refresh();
         }
