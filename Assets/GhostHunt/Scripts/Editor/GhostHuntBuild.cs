@@ -30,6 +30,7 @@ namespace GhostHunt.Editor
             ConfigureARCore();
             GhostHuntSetup.CreateSceneForBuild();
 
+            System.IO.Directory.CreateDirectory("build");
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/GhostHunt/Scenes/GhostHunt.unity" },
