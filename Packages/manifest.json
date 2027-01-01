@@ -5,6 +5,7 @@
     "com.unity.xr.management": "4.4.0",
     "com.unity.inputsystem": "1.11.2",
     "com.unity.textmeshpro": "3.2.0-pre.10",
-    "com.unity.ugui": "2.0.0"
+    "com.unity.ugui": "2.0.0",
+    "com.unity.modules.audio": "1.0.0"
   }
 }
