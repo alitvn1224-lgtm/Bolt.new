@@ -17,12 +17,12 @@ Unity version: **6000.0.32f1**.
 
 Open the project in Unity Hub, allow package import, then use **Ghost Hunt → Create Starter Scene** from the editor menu. Configure Android as the active platform and enable **ARCore** under Project Settings → XR Plug-in Management → Android. Connect an ARCore-supported Android phone for device testing.
 
-For cloud builds, configure these GitHub Actions repository secrets:
-- `UNITY_LICENSE`
-- `UNITY_EMAIL`
-- `UNITY_PASSWORD`
+For cloud builds, configure these GitHub Actions repository secrets under **Settings → Secrets and variables → Actions**:
+- `UNITY_LICENSE` — required for a Unity Personal license (the contents of your activated `.ulf` file), or `UNITY_SERIAL` for a Professional license.
+- `UNITY_EMAIL` — your Unity account email.
+- `UNITY_PASSWORD` — your Unity account password.
 
-Then run the **Unity Android Build** workflow. A successful run publishes `GhostHunt.apk` as an artifact.
+Do not commit these values to the repository or paste them into chat. Then run the **Unity Android Build** workflow. A successful run publishes `GhostHunt.apk` as an artifact. The workflow checks for missing credentials before starting Unity and caches the Unity Library folder to speed up later builds.
 
 ## Important status
 This is a playable foundation, not a finished commercial game. Real ghost art, animations, authored sound design, story chapters, localization polish, device QA, and ad-network integration remain production tasks. ARCore support depends on the target device and Unity's XR configuration.

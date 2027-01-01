@@ -8,6 +8,7 @@ on:
       - 'Packages/**'
       - 'ProjectSettings/**'
       - '.github/workflows/unity-android.yml'
+
 jobs:
   build:
     name: Build Android APK
@@ -18,10 +19,36 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
+
+      - name: Check Unity credentials
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; then
+            echo "::error::Unity activation is not configured. Add UNITY_LICENSE (Personal) or UNITY_SERIAL (Professional) in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
+            echo "::error::Add UNITY_EMAIL and UNITY_PASSWORD to repository Actions secrets."
+            exit 1
+          fi
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
       - name: Build with Unity
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
@@ -30,8 +57,9 @@ jobs:
           buildMethod: GhostHunt.Editor.GhostHuntBuild.PerformBuild
           buildsPath: build
           buildName: GhostHunt.apk
-          androidAppBundle: false
+          androidExportType: androidPackage
           allowDirtyBuild: true
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         if: success()
