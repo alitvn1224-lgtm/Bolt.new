@@ -1,0 +1,11 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: DejaVu fonts
+Upstream-Author: DejaVu fonts contributors
+Source: https://dejavu-fonts.github.io/
+
+DejaVu changes are in the public domain. The font software is distributed under the Bitstream Vera license:
+Permission is hereby granted, free of charge, to any person obtaining a copy of the fonts and associated documentation files (the "Font Software"), to reproduce and distribute the Font Software, including without limitation the rights to use, copy, merge, publish and distribute copies, and to permit persons to whom the Font Software is furnished to do so, subject to inclusion of this copyright and permission notice.
+
+The Font Software may be modified, altered, or added to, provided modified fonts are renamed to names not containing "Bitstream" or "Vera". The Font Software may be sold as part of a larger software package but not by itself.
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
