@@ -1,28 +1,33 @@
-# Ghost Hunt — Android AR Horror
+# Ghost Hunt — Android AR Horror (v0.3)
 
 A Persian-first, offline-friendly AR ghost-hunting prototype built with Unity 6 and AR Foundation.
 
-## Current prototype features
-- AR Foundation / ARCore scene bootstrap.
-- Random ghost manifestations with a timed escape window.
-- Four selectable tools: flashlight, EMF, salt and spirit box.
-- Camera-based ghost capture, XP, coins, levels and local save data.
-- Spirit board with randomized Persian responses and evidence rewards.
-- Session objective tracking and procedural low-frequency atmosphere tones.
-- Runtime Persian HUD and touch controls.
+## Included systems
+- AR Foundation / ARCore phone tracking and generated starter scene.
+- Three modes: Free Hunt, Career, and local Group Hunt (2–6 players).
+- Timed ghost encounters with common and rare ghost types.
+- Flashlight reveal, EMF direction/distance, salt delay, and Spirit Box identification.
+- Camera capture with quality scoring, XP, coins, local photo inventory, and photo sales.
+- Upgrade shop for tools and camera quality.
+- Spirit board evidence, career objectives, and local save data.
+- Persian shaping / right-to-left UI helpers and safe-area handling.
 - GitHub Actions workflow for Android APK builds.
 
-## Build
-Unity version: **6000.0.32f1**.
+## Unity project
+Unity Editor: **6000.0.32f1**  
+Android package ID: **com.alitvn.ghosthunt**  
+Minimum Android API: **26**  
+Architecture: **ARM64**
 
-Open the project in Unity Hub, allow package import, then use **Ghost Hunt → Create Starter Scene** from the editor menu. Configure Android as the active platform and enable **ARCore** under Project Settings → XR Plug-in Management → Android. Connect an ARCore-supported Android phone for device testing.
+The build method `GhostHunt.Editor.GhostHuntBuild.PerformBuild` generates the starter AR scene, configures the Android ARCore loader, and builds `build/GhostHunt.apk`.
 
-For cloud builds, configure these GitHub Actions repository secrets under **Settings → Secrets and variables → Actions**:
-- `UNITY_LICENSE` — required for a Unity Personal license (the contents of your activated `.ulf` file), or `UNITY_SERIAL` for a Professional license.
-- `UNITY_EMAIL` — your Unity account email.
-- `UNITY_PASSWORD` — your Unity account password.
+## Build credentials
+The GitHub Actions workflow requires repository Actions secrets:
+- `UNITY_LICENSE`: activated Unity Personal license file contents (ULF), or `UNITY_SERIAL` for a Professional license.
+- `UNITY_EMAIL`: Unity account email.
+- `UNITY_PASSWORD`: Unity account password.
 
-Do not commit these values to the repository or paste them into chat. Then run the **Unity Android Build** workflow. A successful run publishes `GhostHunt.apk` as an artifact. The workflow checks for missing credentials before starting Unity and caches the Unity Library folder to speed up later builds.
+Never commit credentials or paste them into chat. Email/password alone do not replace the Unity license/serial requirement. A successful workflow uploads `GhostHunt.apk` as the `GhostHunt-Android-APK` artifact.
 
-## Important status
-This is a playable foundation, not a finished commercial game. Real ghost art, animations, authored sound design, story chapters, localization polish, device QA, and ad-network integration remain production tasks. ARCore support depends on the target device and Unity's XR configuration.
+## Status and limitations
+This is a playable prototype foundation, not a finished commercial game. The repository has not yet been compiled by the Unity Editor in this environment. Device testing on an ARCore-supported Android phone is still required. The v0.3 ZIP also includes a DejaVu-based Persian font asset; the text helper currently falls back to Unity's built-in runtime font if that binary font is not present in the repository.
