@@ -19,7 +19,10 @@ namespace GhostHunt.Editor
             PlayerSettings.productName = "Ghost Hunt";
             PlayerSettings.companyName = "Ghost Hunt Studio";
             PlayerSettings.applicationIdentifier = "com.alitvn.ghosthunt";
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = "0.3.0";
+            PlayerSettings.Android.bundleVersionCode = 3;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            UseNewInputSystem();
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
@@ -30,7 +33,7 @@ namespace GhostHunt.Editor
             ConfigureARCore();
             GhostHuntSetup.CreateSceneForBuild();
 
-            System.IO.Directory.CreateDirectory("build");
+            Directory.CreateDirectory("build");
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/GhostHunt/Scenes/GhostHunt.unity" },
@@ -42,6 +45,20 @@ namespace GhostHunt.Editor
             if (report.summary.result != BuildResult.Succeeded)
                 throw new System.Exception("Android build failed: " + report.summary.result);
             Debug.Log("Ghost Hunt APK built: " + report.summary.totalSize + " bytes");
+        }
+
+        // AR camera tracking needs the Input System backend (0 = old, 1 = new, 2 = both;
+        // "both" is not supported on Android).
+        static void UseNewInputSystem()
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets.Length == 0) return;
+            var settings = new SerializedObject(assets[0]);
+            var handler = settings.FindProperty("activeInputHandler");
+            if (handler == null) return;
+            handler.intValue = 1;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.SaveAssets();
         }
 
         static void ConfigureARCore()
