@@ -9,7 +9,6 @@ namespace GhostHunt
         [SerializeField] Camera arCamera;
         [SerializeField] GhostActor ghostPrefab;
         [SerializeField] float minDelay = 18f, maxDelay = 34f;
-        [SerializeField] int maxEncounters = 1;
         float nextAt, tension;
         GhostActor current;
         public static event Action<GhostActor> GhostEscaped;
